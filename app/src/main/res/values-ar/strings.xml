@@ -1,0 +1,268 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Digital Chat</string>
+    <string name="app_tagline">تواصل وشارك ودردش بذكاء</string>
+    <string name="app_subtitle">محادثات فردية وجماعية فورية، إشارات المكالمات الصوتية والمرئية، لحظات اجتماعية، ومساعدك الذكي Gemini.</string>
+    <string name="sign_in_with_google">المتابعة عبر Google</string>
+    <string name="signing_in">جارٍ تسجيل الدخول...</string>
+    <string name="auth_footer">محمي عبر تسجيل دخول Google وأمان Firebase</string>
+    <string name="feature_live_chat">دردشة فورية</string>
+    <string name="feature_groups">مجموعات</string>
+    <string name="feature_ai">مساعد ذكي</string>
+
+    <!-- Bottom navigation -->
+    <string name="tab_messages">الرسائل</string>
+    <string name="tab_contacts">جهات الاتصال</string>
+    <string name="tab_calls">المكالمات</string>
+    <string name="tab_discover">استكشاف</string>
+    <string name="tab_newsfeed">الأخبار</string>
+    <string name="tab_profile">حسابي</string>
+
+    <!-- Common -->
+    <string name="action_back">رجوع</string>
+    <string name="action_cancel">إلغاء</string>
+    <string name="action_save">حفظ</string>
+    <string name="action_close">إغلاق</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_edit">تعديل</string>
+    <string name="action_send">إرسال</string>
+    <string name="action_search">بحث</string>
+    <string name="action_add">إضافة</string>
+    <string name="action_open">فتح</string>
+    <string name="action_view">عرض</string>
+    <string name="action_retry">إعادة المحاولة</string>
+    <string name="action_dismiss">إخفاء</string>
+    <string name="action_confirm">تأكيد</string>
+    <string name="action_clear">مسح</string>
+    <string name="action_leave">مغادرة</string>
+    <string name="action_copy_id">نسخ المعرّف</string>
+    <string name="action_id_copied">تم نسخ المعرّف</string>
+    <string name="loading_default">جارٍ التحميل...</string>
+    <string name="just_now">الآن</string>
+    <string name="sending">جارٍ الإرسال...</string>
+
+    <!-- Messages -->
+    <string name="messages_title">الرسائل</string>
+    <string name="messages_search_placeholder">ابحث في المحادثات...</string>
+    <string name="messages_loading">جارٍ تحميل المحادثات...</string>
+    <string name="messages_empty_title">لا توجد محادثات بعد</string>
+    <string name="messages_empty_subtitle">ابحث عن أصدقاء في Digital Chat أو أنشئ مجموعة للبدء.</string>
+    <string name="messages_find_friends">ابحث عن أصدقاء</string>
+    <string name="messages_load_error">تعذّر تحميل المحادثات</string>
+    <string name="messages_say_hello">قل مرحباً!</string>
+    <string name="messages_you_prefix">أنت: </string>
+    <string name="messages_members_count">%1$d أعضاء</string>
+    <string name="messages_menu_add_friend">إضافة صديق</string>
+    <string name="messages_menu_create_group">إنشاء مجموعة</string>
+    <string name="messages_menu_scan_qr">مسح رمز QR</string>
+    <string name="messages_menu_my_qr">رمز QR الخاص بي</string>
+    <string name="messages_menu_calls">سجل المكالمات</string>
+    <string name="pinned_ai_title">مساعد Digital Chat الذكي</string>
+    <string name="pinned_ai_subtitle">اسأل أي شيء، ابتكر أفكاراً، أو ترجم فوراً</string>
+    <string name="ai_badge">ذكاء</string>
+
+    <!-- Chat -->
+    <string name="chat_input_hint">اكتب رسالة...</string>
+    <string name="chat_empty">لا توجد رسائل بعد. ابدأ بالتحية!</string>
+    <string name="chat_typing_single">يكتب الآن...</string>
+    <string name="chat_online">متصل الآن</string>
+    <string name="chat_offline">عضو في Digital Chat</string>
+    <string name="chat_search_hint">ابحث داخل هذه المحادثة...</string>
+    <string name="chat_no_search_matches">لا توجد رسائل مطابقة</string>
+    <string name="chat_reply">رد</string>
+    <string name="chat_forward">إعادة توجيه</string>
+    <string name="chat_recall">استرجاع الرسالة</string>
+    <string name="chat_recalled">تم استرجاع الرسالة</string>
+    <string name="chat_forwarded">رسالة مُعاد توجيهها</string>
+    <string name="chat_forward_title">إعادة توجيه الرسالة</string>
+    <string name="chat_forward_empty">لا توجد محادثات أخرى متاحة.</string>
+    <string name="chat_attach_media">مشاركة صورة أو فيديو</string>
+    <string name="chat_shared_photo">شارك صورة</string>
+    <string name="chat_shared_video">شارك فيديو</string>
+    <string name="chat_group_info">معلومات المجموعة</string>
+    <string name="chat_audio_call">مكالمة صوتية</string>
+    <string name="chat_video_call">مكالمة فيديو</string>
+    <string name="chat_status_sent">تم الإرسال</string>
+    <string name="chat_status_delivered">تم التسليم</string>
+    <string name="chat_status_read">مقروءة</string>
+    <string name="leave_group_title">مغادرة المجموعة؟</string>
+    <string name="leave_group_message">ستتوقف عن استلام رسائل من %1$s.</string>
+    <string name="delete_group_title">حذف المجموعة؟</string>
+    <string name="delete_group_message">سيتم حذف المجموعة نهائياً لجميع الأعضاء.</string>
+
+    <!-- Contacts & Friends -->
+    <string name="contacts_title">جهات الاتصال</string>
+    <string name="contacts_friends_tab">الأصدقاء (%1$d)</string>
+    <string name="contacts_groups_tab">المجموعات (%1$d)</string>
+    <string name="contacts_friend_requests">طلبات الصداقة</string>
+    <string name="contacts_friends_empty_title">لا يوجد أصدقاء بعد</string>
+    <string name="contacts_friends_empty_subtitle">ابحث عن مستخدمين أو امسح رمز QR للتواصل.</string>
+    <string name="contacts_groups_empty_title">لا توجد مجموعات بعد</string>
+    <string name="contacts_groups_empty_subtitle">أنشئ مجموعة جديدة للتواصل مع أصدقائك معاً.</string>
+    <string name="contacts_new_group">إنشاء مجموعة جديدة</string>
+    <string name="contacts_search_people">بحث عن مستخدمين</string>
+    <string name="search_users_title">البحث عن أشخاص</string>
+    <string name="search_users_hint">ابحث بالاسم أو معرّف Digital Chat...</string>
+    <string name="search_users_empty_title">لا توجد نتائج مطابقة</string>
+    <string name="search_users_empty_subtitle">جرّب اسماً آخر أو امسح رمز QR الخاص بصديقك.</string>
+    <string name="friend_status_friends">أصدقاء</string>
+    <string name="friend_status_pending">قيد الانتظار</string>
+    <string name="friend_action_unfriend">إزالة الصديق</string>
+    <string name="friend_action_message">مراسلة</string>
+    <string name="friend_action_accept">قبول</string>
+    <string name="friend_action_decline">رفض</string>
+    <string name="friend_action_cancel_request">إلغاء الطلب</string>
+    <string name="friend_requests_received">الواردة (%1$d)</string>
+    <string name="friend_requests_sent">المُرسلة (%1$d)</string>
+    <string name="friend_requests_empty_in_title">لا توجد طلبات واردة</string>
+    <string name="friend_requests_empty_in_sub">عندما يضيفك شخص ما سيظهر طلبه هنا.</string>
+    <string name="friend_requests_empty_out_title">لا توجد طلبات مُرسلة</string>
+    <string name="friend_requests_empty_out_sub">الطلبات التي ترسلها ستظهر هنا حتى يتم قبولها.</string>
+
+    <!-- Groups -->
+    <string name="create_group_title">إنشاء مجموعة</string>
+    <string name="create_group_name_label">اسم المجموعة</string>
+    <string name="create_group_name_hint">مثال: فريق العمل</string>
+    <string name="create_group_desc_label">الوصف (اختياري)</string>
+    <string name="create_group_select_members">اختر الأعضاء (تم اختيار %1$d)</string>
+    <string name="create_group_empty_title">لا يوجد مستخدمون للإضافة بعد</string>
+    <string name="create_group_empty_sub">عند انضمام مستخدمين آخرين إلى Digital Chat يمكنك إضافتهم هنا.</string>
+    <string name="group_info_title">تفاصيل المجموعة</string>
+    <string name="group_info_edit_title">تعديل معلومات المجموعة</string>
+    <string name="group_info_members">الأعضاء (%1$d)</string>
+    <string name="group_info_admin_badge">مشرف</string>
+    <string name="group_info_creator_badge">المالك</string>
+    <string name="group_info_add_member">إضافة عضو</string>
+    <string name="group_info_promote">ترقية لمشرف</string>
+    <string name="group_info_demote">إزالة الإشراف</string>
+    <string name="group_info_remove_member">إزالة</string>
+    <string name="group_info_qr">رمز QR للمجموعة</string>
+    <string name="group_info_leave">مغادرة المجموعة</string>
+    <string name="group_info_delete">حذف المجموعة</string>
+    <string name="group_join_title">الانضمام للمجموعة</string>
+    <string name="group_join_prompt">هل ترغب في الانضمام إلى هذه المجموعة؟</string>
+
+    <!-- Calls -->
+    <string name="calls_title">المكالمات</string>
+    <string name="calls_tab_all">الكل</string>
+    <string name="calls_tab_missed">الفائتة</string>
+    <string name="calls_empty_title">لا توجد مكالمات بعد</string>
+    <string name="calls_empty_sub">ابدأ مكالمة صوتية أو مرئية من أي محادثة أو ملف شخصي.</string>
+    <string name="calls_status_ringing">يرن...</string>
+    <string name="calls_status_connected">متصل</string>
+    <string name="calls_status_ended">انتهت المكالمة</string>
+    <string name="calls_status_declined">مرفوضة</string>
+    <string name="calls_status_missed">مكالمة فائتة</string>
+    <string name="calls_incoming_audio">مكالمة صوتية واردة</string>
+    <string name="calls_incoming_video">مكالمة فيديو واردة</string>
+    <string name="calls_outgoing_audio">جارٍ الاتصال الصوتي...</string>
+    <string name="calls_outgoing_video">جارٍ الاتصال المرئي...</string>
+    <string name="calls_mute">كتم</string>
+    <string name="calls_speaker">مكبر الصوت</string>
+    <string name="calls_camera">الكاميرا</string>
+    <string name="calls_flip_camera">تبديل</string>
+    <string name="calls_answer">رد</string>
+    <string name="calls_decline">رفض</string>
+    <string name="calls_end">إنهاء</string>
+    <string name="calls_signaling_note">إشارات الاتصال الفورية نشطة عبر السحابة. بث الصوت والفيديو المباشر يتطلب خادم STUN/TURN.</string>
+
+    <!-- QR Code & Scanner -->
+    <string name="qr_my_title">رمز QR الخاص بي</string>
+    <string name="qr_scan_title">مسح رمز QR</string>
+    <string name="qr_scan_hint">وجّه الكاميرا نحو رمز QR الخاص بـ Digital Chat</string>
+    <string name="qr_scan_camera_permission">مطلوب إذن الكاميرا لمسح رموز QR.</string>
+    <string name="qr_scan_grant_permission">السماح بالكاميرا</string>
+    <string name="qr_scan_manual_button">إدخال المعرّف يدوياً</string>
+    <string name="qr_scan_manual_title">الاتصال عبر المعرّف</string>
+    <string name="qr_scan_manual_hint">الصق معرّف مستخدم أو مجموعة Digital Chat</string>
+    <string name="qr_scan_invalid">صيغة رمز QR غير معروفة.</string>
+    <string name="qr_scan_found_user">تم العثور على المستخدم</string>
+    <string name="qr_scan_found_group">تم العثور على المجموعة</string>
+    <string name="qr_open_scanner">مسح QR</string>
+
+    <!-- Discover & AI -->
+    <string name="discover_title">استكشاف</string>
+    <string name="discover_ai_subtitle">مدعوم بـ Gemini AI</string>
+    <string name="discover_ai_desc">ابتكر الأفكار، واكتب ردوداً ذكية، وترجم بسلاسة، أو تحدث في أي وقت.</string>
+    <string name="discover_start_chat">ابدأ المحادثة</string>
+    <string name="discover_quick_actions">إجراءات سريعة</string>
+    <string name="discover_try_asking">جرّب أن تسأل المساعد الذكي</string>
+    <string name="quick_find_friends">ابحث عن أصدقاء</string>
+    <string name="quick_find_friends_sub">تصفح الدليل</string>
+    <string name="quick_new_group">مجموعة جديدة</string>
+    <string name="quick_new_group_sub">تحدث معاً</string>
+    <string name="quick_qr">رمز QR</string>
+    <string name="quick_qr_sub">عرض أو مسح</string>
+    <string name="quick_calls">المكالمات</string>
+    <string name="quick_calls_sub">صوت وفيديو</string>
+    <string name="ai_assistant_name">مساعد Digital Chat الذكي</string>
+    <string name="ai_assistant_subtitle">رفيقك الذكي عبر Gemini</string>
+    <string name="ai_welcome_title">مرحباً! أنا مساعد Digital Chat</string>
+    <string name="ai_welcome_subtitle">اسألني أي شيء بالعربية أو الإنجليزية. أستطيع صياغة الردود والترجمة وتنظيم الأفكار.</string>
+    <string name="ai_thinking">جارٍ التفكير...</string>
+    <string name="ai_input_hint">اسأل مساعد Digital Chat...</string>
+    <string name="ai_clear_title">مسح محادثة الذكاء؟</string>
+    <string name="ai_clear_message">سيؤدي ذلك إلى حذف سجل محادثتك المحفوظ مع المساعد.</string>
+
+    <!-- Newsfeed -->
+    <string name="newsfeed_title">الأخبار</string>
+    <string name="newsfeed_composer_hint">شارك ما يدور في ذهنك...</string>
+    <string name="newsfeed_empty_title">لا توجد منشورات بعد</string>
+    <string name="newsfeed_empty_sub">كن أول من يشارك لحظة مع الأصدقاء على Digital Chat.</string>
+    <string name="newsfeed_create_post">نشر</string>
+    <string name="newsfeed_edit_post">تعديل المنشور</string>
+    <string name="newsfeed_like">إعجاب</string>
+    <string name="newsfeed_comment">تعليق</string>
+    <string name="newsfeed_comments_title">التعليقات</string>
+    <string name="newsfeed_comments_empty">لا توجد تعليقات بعد. ابدأ النقاش!</string>
+    <string name="newsfeed_comment_hint">اكتب تعليقاً...</string>
+    <string name="privacy_public">عام</string>
+    <string name="privacy_friends">الأصدقاء</string>
+    <string name="privacy_private">أنا فقط</string>
+
+    <!-- Profile & Settings -->
+    <string name="profile_edit">تعديل الملف</string>
+    <string name="profile_sign_out">تسجيل الخروج</string>
+    <string name="profile_your_posts">منشوراتك (%1$d)</string>
+    <string name="profile_empty_posts">المنشورات التي تشاركها ستظهر هنا.</string>
+    <string name="profile_default_bio">أضف نبذة قصيرة ليتعرف عليك أصدقاؤك.</string>
+    <string name="edit_profile_title">تعديل الملف الشخصي</string>
+    <string name="edit_profile_name">الاسم الظاهر</string>
+    <string name="edit_profile_status">الحالة</string>
+    <string name="edit_profile_bio">النبذة الشخصية</string>
+    <string name="edit_profile_gender">الجنس</string>
+    <string name="edit_profile_dob">تاريخ الميلاد (YYYY-MM-DD)</string>
+    <string name="edit_profile_phone">رقم الهاتف (خاص)</string>
+    <string name="edit_profile_block_strangers">حظر رسائل الغرباء</string>
+    <string name="edit_profile_block_strangers_sub">السماح بالرسائل من الأصدقاء المقبولين فقط</string>
+    <string name="edit_profile_save">حفظ التغييرات</string>
+    <string name="gender_male">ذكر</string>
+    <string name="gender_female">أنثى</string>
+    <string name="gender_other">آخر</string>
+
+    <string name="settings_title">الإعدادات</string>
+    <string name="settings_section_account">الحساب والأمان</string>
+    <string name="settings_section_preferences">المظهر واللغة</string>
+    <string name="settings_section_about">حول التطبيق</string>
+    <string name="settings_email">البريد الإلكتروني</string>
+    <string name="settings_privacy_profile">الملف الشخصي والخصوصية</string>
+    <string name="settings_privacy_profile_sub">الاسم، النبذة، الهاتف، حظر الغرباء</string>
+    <string name="settings_language">اللغة</string>
+    <string name="settings_lang_system">لغة الجهاز</string>
+    <string name="settings_lang_en">English</string>
+    <string name="settings_lang_ar">العربية</string>
+    <string name="settings_theme">المظهر</string>
+    <string name="settings_theme_system">تلقائي</string>
+    <string name="settings_theme_light">فاتح</string>
+    <string name="settings_theme_dark">داكن</string>
+    <string name="settings_notifications">إشعارات الرسائل والمكالمات</string>
+    <string name="settings_notifications_sub">السماح بتنبيهات النظام</string>
+    <string name="settings_qr">رمز QR والماسح</string>
+    <string name="settings_qr_sub">مشاركة أو مسح معرّف Digital Chat</string>
+    <string name="settings_about_title">حول Digital Chat</string>
+    <string name="settings_about_sub">نسخة Android أصلية · Gemini AI · مزامنة سحابية</string>
+    <string name="settings_sign_out_btn">تسجيل الخروج من حساب Google</string>
+    <string name="settings_sign_out_confirm_title">تسجيل الخروج؟</string>
+    <string name="settings_sign_out_confirm_msg">يمكنك تسجيل الدخول مجدداً في أي وقت عبر حساب Google.</string>
+    <string name="settings_security_session">الجلسة محمية عبر تسجيل دخول Google وApp Check</string>
+</resources>

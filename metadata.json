@@ -1,0 +1,6 @@
+{
+  "name": "Digital Chat",
+  "description": "Bilingual real-time social messaging, enhanced groups, QR scanner, voice/video call signaling, newsfeed, and Gemini-powered AI assistant.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

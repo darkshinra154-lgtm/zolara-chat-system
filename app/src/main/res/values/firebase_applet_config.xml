@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-zolarach-a3bc10b4-b115-4966-a717-19ea93d4ebd2</string>
+    <string name="recaptcha_site_key" translatable="false">6LfV31QuAAAAABIzCgcqDR3lJCIpQ1uiZWFv63Ew</string>
+</resources>
