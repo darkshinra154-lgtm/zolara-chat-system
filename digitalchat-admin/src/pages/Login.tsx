@@ -321,6 +321,15 @@ const Login = () => {
                 t.signIn
               )}
             </button>
+
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={() => login({ password: "" })}
+              className="w-full flex justify-center items-center py-3 px-6 border-2 border-purple-200 rounded-xl text-sm font-semibold text-purple-700 bg-purple-50 hover:bg-purple-100 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              Continue with Google (Firebase)
+            </button>
           </form>
 
           {/* Footer */}

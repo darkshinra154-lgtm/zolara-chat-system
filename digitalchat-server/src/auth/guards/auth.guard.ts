@@ -4,18 +4,34 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
+import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
 import { IS_PUBLIC_KEY } from '../public.decorator';
-import { Reflector } from '@nestjs/core';
-import { PrismaService } from '../../prisma/prisma.service';
+import { FirebaseService } from '../../firebase/firebase.service';
+import {
+  AuthenticatedUser,
+  COLLECTIONS,
+  UserRole,
+  toDate,
+} from '../../firebase/firestore-types';
+
+function isEmailInAdminAllowlist(
+  email: string | undefined,
+  emailVerified: boolean,
+): boolean {
+  if (!email || !emailVerified) return false;
+  const allowlist = (process.env.ADMIN_EMAILS ?? '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return allowlist.includes(email.toLowerCase());
+}
 
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(
-    private jwtService: JwtService,
-    private reflector: Reflector,
-    private prisma: PrismaService,
+    private readonly reflector: Reflector,
+    private readonly firebase: FirebaseService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -23,46 +39,53 @@ export class AuthGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
-    if (isPublic) {
-      return true;
-    }
+    if (isPublic) return true;
 
-    const request = context.switchToHttp().getRequest();
-    const token = this.extractTokenFromHeader(request);
+    const request = context
+      .switchToHttp()
+      .getRequest<Request & { user?: AuthenticatedUser }>();
+    const token = this.extractBearerToken(request);
     if (!token) {
-      throw new UnauthorizedException();
+      throw new UnauthorizedException('Missing Firebase ID token');
     }
+
     try {
-      const payload = await this.jwtService.verifyAsync(token, {
-        secret: process.env.JWT_SECRET,
-      });
+      const decoded = await this.firebase.verifyIdToken(token, true);
+      const uid = decoded.uid;
+      const [userSnap, adminSnap] = await Promise.all([
+        this.firebase.db.collection(COLLECTIONS.USERS).doc(uid).get(),
+        this.firebase.db.collection(COLLECTIONS.ADMINS).doc(uid).get(),
+      ]);
 
-      // Check if user is blocked
-      const user = await this.prisma.user.findUnique({
-        where: { id: payload.sub },
-        select: { blockDate: true },
-      });
-
-      if (!user) {
-        throw new UnauthorizedException('User not found');
-      }
-
-      if (user.blockDate && user.blockDate > new Date()) {
+      const userData = userSnap.data() ?? {};
+      const blockDate = toDate(userData.blockDate);
+      if (blockDate && blockDate > new Date()) {
         throw new UnauthorizedException('Account is blocked');
       }
 
-      request['user'] = payload;
+      const isAdmin =
+        adminSnap.exists ||
+        userData.role === UserRole.ADMIN ||
+        isEmailInAdminAllowlist(decoded.email, Boolean(decoded.email_verified));
+
+      request.user = {
+        uid,
+        sub: uid,
+        email: decoded.email,
+        emailVerified: Boolean(decoded.email_verified),
+        name: decoded.name,
+        picture: decoded.picture,
+        role: isAdmin ? UserRole.ADMIN : UserRole.USER,
+      };
+      return true;
     } catch (error) {
-      if (error instanceof UnauthorizedException) {
-        throw error;
-      }
-      throw new UnauthorizedException();
+      if (error instanceof UnauthorizedException) throw error;
+      throw new UnauthorizedException('Invalid or expired Firebase ID token');
     }
-    return true;
   }
 
-  private extractTokenFromHeader(request: Request): string | undefined {
+  private extractBearerToken(request: Request): string | undefined {
     const [type, token] = request.headers.authorization?.split(' ') ?? [];
-    return type === 'Bearer' ? token : undefined;
+    return type === 'Bearer' && token ? token.trim() : undefined;
   }
 }

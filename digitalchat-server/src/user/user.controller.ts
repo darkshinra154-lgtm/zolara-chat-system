@@ -1,44 +1,54 @@
 import {
   Controller,
+  Delete,
   Get,
-  Param,
   NotFoundException,
+  Param,
   Post,
-  Body,
-  Request,
-  UseGuards,
   Put,
+  Query,
+  Request,
+  Body,
+  UseGuards,
 } from '@nestjs/common';
-
 import { UserService } from './user.service';
 import { SearchUserDto } from './dto/search-user.dto';
 import { BlockUserDto, UnblockUserDto } from './dto/block-user.dto';
 import { AuthGuard } from '../auth/guards/auth.guard';
 import { AdminGuard } from '../auth/guards/admin.guard';
+import { AuthenticatedUser, UserRole } from '../firebase/firestore-types';
 
 @Controller('users')
+@UseGuards(AuthGuard)
 export class UserController {
   constructor(private readonly userService: UserService) {}
 
   @Get()
-  async getAllUsers() {
-    return this.userService.getAllUsers();
+  @UseGuards(AdminGuard)
+  async getAllUsers(
+    @Query('search') search?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.userService.getAllUsers(search, Number(page), Number(limit));
   }
 
-  // Admin-only route for getting blocked users - must come before :id route
   @Get('blocked')
-  @UseGuards(AuthGuard, AdminGuard)
+  @UseGuards(AdminGuard)
   async getBlockedUsers() {
     return this.userService.getBlockedUsers();
   }
 
   @Get(':id')
-  async getUserById(@Param('id') id: string, @Request() req: Request) {
-    // Extract the current user ID from the request
-    const currentUserId = req['user']?.sub as string;
-
-    // Get user with privacy restrictions based on relationship
-    const user = await this.userService.getUserById(id, currentUserId);
+  async getUserById(
+    @Param('id') id: string,
+    @Request() req: { user: AuthenticatedUser },
+  ) {
+    const user = await this.userService.getUserById(
+      id,
+      req.user.uid,
+      req.user.role === UserRole.ADMIN,
+    );
     if (!user) {
       throw new NotFoundException('User not found');
     }
@@ -55,37 +65,15 @@ export class UserController {
   }
 
   @Post('search')
-  async searchUser(
-    @Body() searchUserDto: SearchUserDto,
-    @Request() req: Request,
-  ) {
-    try {
-      const currentUserId = req['user']?.sub as string;
-      return await this.userService.searchUserByEmailOrPhone(
-        searchUserDto.email,
-        searchUserDto.phoneNumber,
-        currentUserId,
-      );
-    } catch (error) {
-      if (error instanceof NotFoundException) {
-        throw error;
-      }
-      // Nếu có lỗi khác, trả về thông báo lỗi dựa trên loại tìm kiếm
-      if (searchUserDto.email) {
-        throw new NotFoundException(
-          'Email chưa đăng ký tài khoản hoặc không cho phép tìm kiếm',
-        );
-      } else {
-        throw new NotFoundException(
-          'Số điện thoại chưa đăng ký tài khoản hoặc không cho phép tìm kiếm',
-        );
-      }
-    }
+  async searchUser(@Body() searchUserDto: SearchUserDto) {
+    return this.userService.searchUserByEmailOrPhone(
+      searchUserDto.email,
+      searchUserDto.phoneNumber,
+    );
   }
 
-  // Admin-only routes for user management
   @Post('block')
-  @UseGuards(AuthGuard, AdminGuard)
+  @UseGuards(AdminGuard)
   async blockUser(@Body() blockUserDto: BlockUserDto) {
     return this.userService.blockUser(
       blockUserDto.userId,
@@ -94,8 +82,14 @@ export class UserController {
   }
 
   @Put('unblock')
-  @UseGuards(AuthGuard, AdminGuard)
+  @UseGuards(AdminGuard)
   async unblockUser(@Body() unblockUserDto: UnblockUserDto) {
     return this.userService.unblockUser(unblockUserDto.userId);
+  }
+
+  @Delete(':id')
+  @UseGuards(AdminGuard)
+  async deleteUser(@Param('id') id: string) {
+    return this.userService.deleteUser(id);
   }
 }

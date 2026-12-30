@@ -1,36 +1,23 @@
-# Digital Chat Architecture
+# Digital Chat Architecture (Unified Firebase Stack)
 
-Digital Chat consists of three cleanly separated components in this repository:
+All three parts of **Digital Chat** share a single **Firebase** backend (no PostgreSQL, Prisma, Redis, or Supabase):
 
-```
-.
-├── app/                   # Native Android Kotlin + Jetpack Compose app (Firebase-backed live runtime)
-├── digitalchat-server/    # Self-hosted NestJS + Prisma + Socket.IO backend API (with CallModule)
-├── digitalchat-admin/     # Self-hosted React + Vite + Tailwind Admin Dashboard (EN/AR + RTL)
-├── docs/                  # Architecture, API, Socket events, Android build, and deployment guides
-├── firebase-blueprint.json
-├── firestore.rules
-└── firestore.test.js
-```
+- **Android App (`app/`)**: Kotlin + Jetpack Compose + Material 3, using Firebase Auth (Google Sign-In via Credential Manager), Cloud Firestore (named database), and Firebase AI Logic (Gemini).
+- **Backend Server (`digitalchat-server/`)**: NestJS + **Firebase Admin SDK** (`firebase-admin`) connecting to the same named Firestore database, verifying Firebase ID tokens on REST and Socket.IO gateways, storing uploads in **Firebase Storage**, caching in memory, and running Gemini AI via `GEMINI_API_KEY`.
+- **Admin Dashboard (`digitalchat-admin/`)**: React + Vite + Tailwind + **Firebase Web SDK Auth** sending in-memory Firebase ID tokens (`Authorization: Bearer <idToken>`) to the NestJS server.
 
-## Android App Architecture (`app/`)
+## Shared Firestore Collections
 
-- **UI Layer**: Jetpack Compose + Material 3 with a centralized violet theme (`ui/theme/`) and automatic Arabic/English RTL mirroring (`Cairo` font for Arabic, `Outfit` / `Plus Jakarta Sans` for English).
-- **Navigation**: Type-safe Navigation Compose routes (`@Serializable`) inside `ui/navigation/ZolaraApp.kt`, switching from `NavigationBar` on phones to `NavigationRail` on expanded screens (`>= 840.dp`).
-- **State Layer**: `ZolaraViewModel` exposes reactive `StateFlow<UiState<T>>` streams collected with `collectAsStateWithLifecycle()`.
-- **Preferences Layer**: Jetpack DataStore (`data/preferences/AppPreferences.kt`) persists language mode (`SYSTEM`/`ENGLISH`/`ARABIC`), theme mode (`SYSTEM`/`LIGHT`/`DARK`), and notifications preference.
-- **Cloud Data Layer**: `ZolaraRepository` connects to the named Firestore database with strict zero-trust security rules (`firestore.rules`).
-- **AI Layer**: `ZolaraAiRepository` streams replies via Firebase AI Logic (`Firebase.ai`) with no client-side API key.
-- **QR & Media**: CameraX + ML Kit Barcode Scanning (`QrScannerScreen.kt`) and Android Photo Picker (`PickVisualMedia`).
-- **Calls Signaling**: Real-time call invites, status updates, and history run through Firestore `/calls/{callId}` and the incoming-call top banner in `ZolaraApp.kt`. Note: full peer-to-peer WebRTC audio/video media transport requires deploying `digitalchat-server` with STUN/TURN infrastructure.
-
-## Self-Hosted Backend Architecture (`digitalchat-server/`)
-
-- **Framework**: NestJS 11 + Prisma ORM (PostgreSQL) + Redis + Socket.IO.
-- **Global Prefix**: `/api/v1` (excluding `/` and `/health`). Swagger UI available at `/api`.
-- **Modules**: `AuthModule`, `UserModule`, `FriendModule`, `ContactModule`, `GroupModule`, `MessageModule`, `PostModule`, `QrCodeModule`, `StorageModule`, `AgentModule`, `DashboardModule`, and **`CallModule`** (added for Digital Chat).
-
-## Admin Dashboard (`digitalchat-admin/`)
-
-- **Stack**: React 19 + Vite + TypeScript + Tailwind CSS v4 + Chart.js.
-- **Internationalization**: `src/contexts/I18nContext.tsx` toggles English (`dir="ltr"`) and Arabic (`dir="rtl"`), defaulting from `navigator.language` and persisting to `localStorage`.
+| Collection | Purpose | Access |
+|---|---|---|
+| `public_profiles/{userId}` | Public non-PII user directory, presence, bio, avatars | Client signed-in read (`userId > ""` filter); owner write; server admin full |
+| `users/{userId}` | Private PII (`email`, `phoneNumber`, `blockStrangers`) + server-only `role`/`blockDate` | Client owner read/write (PII fields only); server admin full |
+| `users/{userId}/ai_messages/{id}` | Personal AI chat history | Owner-only |
+| `users/{userId}/contacts/{id}` | Synced phone contacts | Server-only / owner |
+| `admins/{userId}` | Server-verified admin allowlist markers | Default-deny for clients; server admin SDK only |
+| `friendships/{id}` | Friend requests, accepts, declines, blocks | Participants only |
+| `conversations/{id}` | Direct (`USER`) and group (`GROUP`) chats, typing/read states, QR join toggle | Members only |
+| `conversations/{id}/messages/{id}` | Chat messages, reactions, delivery/read receipts, recall | Members only |
+| `posts/{id}` & `comments/{id}` | Social feed & comments with privacy levels | Author/public/friends rules |
+| `calls/{id}` | Audio/video call history & signaling state | Call participants only |
+| `qr_codes/{token}` | Expiring server-side QR login/session tokens | Default-deny for clients; server admin SDK only |

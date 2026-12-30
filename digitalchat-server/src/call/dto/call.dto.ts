@@ -1,32 +1,32 @@
-import { CallType } from '@prisma/client';
-import { IsEnum, IsOptional, IsString, IsUUID } from 'class-validator';
+import { IsEnum, IsOptional, IsString } from 'class-validator';
+import { CallType } from '../../firebase/firestore-types';
 
 export class InitiateCallDto {
   @IsOptional()
-  @IsUUID()
+  @IsString()
   receiverId?: string;
 
   @IsOptional()
-  @IsUUID()
-  groupId?: string;
+  @IsString()
+  conversationId?: string;
 
   @IsEnum(CallType)
   type: CallType = CallType.AUDIO;
 }
 
 export class JoinCallDto {
-  @IsUUID()
-  callId: string;
+  @IsString()
+  callId!: string;
 }
 
 export class EndCallDto {
-  @IsUUID()
-  callId: string;
+  @IsString()
+  callId!: string;
 }
 
 export class IceServerResponseDto {
   @IsString()
-  urls: string | string[];
+  urls!: string | string[];
 
   @IsOptional()
   @IsString()

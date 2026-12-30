@@ -1,69 +1,77 @@
+import { Logger } from '@nestjs/common';
 import {
-  WebSocketGateway,
-  WebSocketServer,
   OnGatewayConnection,
   OnGatewayDisconnect,
+  WebSocketGateway,
+  WebSocketServer,
 } from '@nestjs/websockets';
+import { FieldValue } from 'firebase-admin/firestore';
 import { Server, Socket } from 'socket.io';
-import { JwtService } from '@nestjs/jwt';
-import { PrismaService } from '../prisma/prisma.service';
+import { FirebaseService } from '../firebase/firebase.service';
+import { AuthenticatedUser, COLLECTIONS } from '../firebase/firestore-types';
 
 @WebSocketGateway({
-  cors: {
-    origin: true, // Sử dụng true thay vì '*' để tương thích với cài đặt CORS của ứng dụng
-    credentials: true,
-  },
   namespace: '/auth',
-  pingInterval: 30000, // 30 seconds
-  pingTimeout: 30000, // 30 seconds
-  transports: ['websocket', 'polling'], // Hỗ trợ cả WebSocket và polling để tăng độ tin cậy
-  allowUpgrades: true, // Cho phép nâng cấp từ polling lên websocket
-  connectTimeout: 60000, // Tăng thời gian timeout kết nối lên 60 giây
-  maxHttpBufferSize: 1e8, // Tăng kích thước buffer cho các tin nhắn lớn (100MB)
+  cors: { origin: true, credentials: true },
 })
 export class AuthGateway implements OnGatewayConnection, OnGatewayDisconnect {
+  private readonly logger = new Logger(AuthGateway.name);
+
   @WebSocketServer()
-  server: Server;
+  server!: Server;
 
-  private connectedClients: Map<string, Socket> = new Map();
+  constructor(private readonly firebase: FirebaseService) {}
 
-  constructor(
-    private jwtService: JwtService,
-    private prisma: PrismaService,
-  ) {}
-
-  async handleConnection(client: Socket) {
+  async handleConnection(client: Socket & { user?: AuthenticatedUser }) {
     try {
-      const token = client.handshake.auth.token;
+      const token =
+        typeof client.handshake.auth?.token === 'string'
+          ? client.handshake.auth.token
+          : '';
       if (!token) {
-        client.disconnect();
+        client.disconnect(true);
         return;
       }
-
-      const decoded = this.jwtService.verify(token);
-      const userId = decoded.sub;
-
-      // Store client connection
-      this.connectedClients.set(userId, client);
-    } catch (error) {
-      client.disconnect();
+      const decoded = await this.firebase.verifyIdToken(token);
+      client.join(`user:${decoded.uid}`);
+      await this.firebase.db
+        .collection(COLLECTIONS.PUBLIC_PROFILES)
+        .doc(decoded.uid)
+        .set(
+          {
+            isOnline: true,
+            lastSeenAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        );
+      client.data.uid = decoded.uid;
+      this.server.emit('user:presence', { uid: decoded.uid, isOnline: true });
+    } catch {
+      client.disconnect(true);
     }
   }
 
-  handleDisconnect(client: Socket) {
-    // Remove disconnected client
-    for (const [userId, socket] of this.connectedClients.entries()) {
-      if (socket === client) {
-        this.connectedClients.delete(userId);
-        break;
-      }
-    }
-  }
-
-  async notifyDeviceLogout(userId: string, currentDeviceId: string) {
-    const client = this.connectedClients.get(userId);
-    if (client) {
-      client.emit('forceLogout', { deviceId: currentDeviceId });
+  async handleDisconnect(client: Socket) {
+    const uid = client.data?.uid as string | undefined;
+    if (!uid) return;
+    try {
+      await this.firebase.db
+        .collection(COLLECTIONS.PUBLIC_PROFILES)
+        .doc(uid)
+        .set(
+          {
+            isOnline: false,
+            lastSeenAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        );
+      this.server.emit('user:presence', { uid, isOnline: false });
+    } catch (err) {
+      this.logger.warn(
+        `Failed to update offline presence for ${uid}: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
 }

@@ -1,23 +1,23 @@
-import { Body, Controller, Get, Post, Request } from '@nestjs/common';
-import { ContactService } from './contact.service';
-import { SyncContactsDto } from './dto/sync-contacts.dto';
+import { Body, Controller, Get, Post, Request, UseGuards } from '@nestjs/common';
+import { ContactService, SyncContactItem } from './contact.service';
+import { AuthGuard } from '../auth/guards/auth.guard';
+import { AuthenticatedUser } from '../firebase/firestore-types';
 
 @Controller('contacts')
+@UseGuards(AuthGuard)
 export class ContactController {
   constructor(private readonly contactService: ContactService) {}
 
   @Post('sync')
-  async syncContacts(
-    @Request() req: Request,
-    @Body() syncContactsDto: SyncContactsDto,
+  syncContacts(
+    @Request() req: { user: AuthenticatedUser },
+    @Body('contacts') contacts: SyncContactItem[],
   ) {
-    const userId = req['user'].sub;
-    return this.contactService.syncContacts(userId, syncContactsDto.contacts);
+    return this.contactService.syncContacts(req.user.uid, contacts);
   }
 
   @Get()
-  async getUserContacts(@Request() req: Request) {
-    const userId = req['user'].sub;
-    return this.contactService.getUserContacts(userId);
+  getContacts(@Request() req: { user: AuthenticatedUser }) {
+    return this.contactService.getContacts(req.user.uid);
   }
 }

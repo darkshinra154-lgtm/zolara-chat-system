@@ -1,45 +1,15 @@
-import { Module } from '@nestjs/common';
-import { AuthService } from './auth.service';
+import { Global, Module } from '@nestjs/common';
 import { AuthController } from './auth.controller';
+import { AuthService } from './auth.service';
 import { AuthGateway } from './auth.gateway';
-import { JwtModule, JwtModuleOptions } from '@nestjs/jwt';
-import { ConfigModule, ConfigService } from '@nestjs/config';
-import { PrismaModule } from '../prisma/prisma.module';
-import { MailModule } from '../mail/mail.module';
-import { RedisCacheModule } from '../cache/cache.module';
-import { APP_GUARD } from '@nestjs/core';
 import { AuthGuard } from './guards/auth.guard';
-import { StorageModule } from '../storage/storage.module';
+import { AdminGuard } from './guards/admin.guard';
+import { WsJwtGuard } from './guards/ws-jwt.guard';
 
+@Global()
 @Module({
-  imports: [
-    JwtModule.registerAsync({
-      imports: [ConfigModule],
-      useFactory: (configService: ConfigService): JwtModuleOptions => {
-        const expiresIn = configService.get<string>('JWT_ACCESS_TOKEN_EXPIRES_IN') || '15m';
-        return {
-          secret: configService.get<string>('JWT_SECRET'),
-          signOptions: {
-            expiresIn: expiresIn as any,
-          },
-        };
-      },
-      inject: [ConfigService],
-    }),
-    PrismaModule,
-    MailModule,
-    RedisCacheModule,
-    StorageModule,
-  ],
   controllers: [AuthController],
-  providers: [
-    AuthService,
-    AuthGateway,
-    {
-      provide: APP_GUARD,
-      useClass: AuthGuard,
-    },
-  ],
-  exports: [AuthService],
+  providers: [AuthService, AuthGateway, AuthGuard, AdminGuard, WsJwtGuard],
+  exports: [AuthService, AuthGuard, AdminGuard, WsJwtGuard],
 })
 export class AuthModule {}

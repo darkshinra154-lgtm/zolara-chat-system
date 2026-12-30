@@ -6,97 +6,53 @@ import {
   Param,
   Post,
   Put,
+  Query,
   Request,
+  UseGuards,
 } from '@nestjs/common';
 import { FriendService } from './friend.service';
-import { SendFriendRequestDto } from './dto/send-friend-request.dto';
-import { RespondFriendRequestDto } from './dto/respond-friend-request.dto';
+import { AuthGuard } from '../auth/guards/auth.guard';
+import { AuthenticatedUser, FriendshipStatus } from '../firebase/firestore-types';
 
 @Controller('friends')
+@UseGuards(AuthGuard)
 export class FriendController {
   constructor(private readonly friendService: FriendService) {}
 
+  @Get()
+  list(
+    @Request() req: { user: AuthenticatedUser },
+    @Query('status') status?: FriendshipStatus,
+  ) {
+    return this.friendService.listFriendships(req.user.uid, status);
+  }
+
   @Post('request')
-  async sendFriendRequest(
-    @Request() req: Request,
-    @Body() dto: SendFriendRequestDto,
+  sendRequest(
+    @Request() req: { user: AuthenticatedUser },
+    @Body() body: { receiverId: string; introduce?: string },
   ) {
-    const userId = req['user'].sub;
-    return this.friendService.sendFriendRequest(userId, dto);
+    return this.friendService.sendRequest(
+      req.user.uid,
+      body.receiverId,
+      body.introduce,
+    );
   }
 
-  @Put('respond')
-  async respondToFriendRequest(
-    @Request() req: Request,
-    @Body() dto: RespondFriendRequestDto,
+  @Put(':friendshipId/respond')
+  respond(
+    @Param('friendshipId') friendshipId: string,
+    @Request() req: { user: AuthenticatedUser },
+    @Body('status') status: FriendshipStatus,
   ) {
-    const userId = req['user'].sub;
-    return this.friendService.respondToFriendRequest(userId, dto);
+    return this.friendService.respondToRequest(friendshipId, req.user.uid, status);
   }
 
-  @Post('block/:targetId')
-  async blockUser(
-    @Request() req: Request,
-    @Param('targetId') targetId: string,
+  @Delete(':friendshipId')
+  remove(
+    @Param('friendshipId') friendshipId: string,
+    @Request() req: { user: AuthenticatedUser },
   ) {
-    const userId = req['user'].sub;
-    return this.friendService.blockUser(userId, targetId);
-  }
-
-  @Delete('block/:targetId')
-  async unblockUser(
-    @Request() req: Request,
-    @Param('targetId') targetId: string,
-  ) {
-    const userId = req['user'].sub;
-    return this.friendService.unblockUser(userId, targetId);
-  }
-
-  @Get('requests/received')
-  async getReceivedFriendRequests(@Request() req: Request) {
-    const userId = req['user'].sub;
-    return this.friendService.getReceivedFriendRequests(userId);
-  }
-
-  @Get('requests/sent')
-  async getSentFriendRequests(@Request() req: Request) {
-    const userId = req['user'].sub;
-    return this.friendService.getSentFriendRequests(userId);
-  }
-
-  @Get('list')
-  async getFriendList(@Request() req: Request) {
-    const userId = req['user'].sub;
-    return this.friendService.getFriendList(userId);
-  }
-
-  @Get('blocked')
-  async getBlockedUsers(@Request() req: Request) {
-    const userId = req['user'].sub;
-    return this.friendService.getBlockedUsers(userId);
-  }
-
-  @Delete(':friendId')
-  async unfriend(@Request() req: Request, @Param('friendId') friendId: string) {
-    const userId = req['user'].sub;
-    return this.friendService.unfriend(userId, friendId);
-  }
-
-  @Delete('request/:requestId')
-  async cancelFriendRequest(
-    @Request() req: Request,
-    @Param('requestId') requestId: string,
-  ) {
-    const userId = req['user'].sub;
-    return this.friendService.cancelFriendRequest(userId, requestId);
-  }
-
-  @Get('relationship/:targetId')
-  async getRelationship(
-    @Request() req: Request,
-    @Param('targetId') targetId: string,
-  ) {
-    const userId = req['user'].sub;
-    return this.friendService.getRelationship(userId, targetId);
+    return this.friendService.removeFriendship(friendshipId, req.user.uid);
   }
 }

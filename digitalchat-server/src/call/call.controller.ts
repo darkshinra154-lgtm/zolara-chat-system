@@ -3,58 +3,59 @@ import {
   Controller,
   Get,
   Param,
-  ParseIntPipe,
-  ParseUUIDPipe,
   Post,
-  Query,
   Request,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { AuthGuard } from '../auth/guards/auth.guard';
 import { CallService } from './call.service';
-import { EndCallDto, InitiateCallDto, JoinCallDto } from './dto/call.dto';
+import { InitiateCallDto } from './dto/call.dto';
+import { AuthGuard } from '../auth/guards/auth.guard';
+import { AuthenticatedUser } from '../firebase/firestore-types';
 
-@ApiTags('calls')
-@ApiBearerAuth()
-@UseGuards(AuthGuard)
 @Controller('calls')
+@UseGuards(AuthGuard)
 export class CallController {
   constructor(private readonly callService: CallService) {}
 
-  @Post()
-  initiate(@Request() req: { user: { sub: string } }, @Body() dto: InitiateCallDto) {
-    return this.callService.initiateCall(req.user.sub, dto);
+  @Get('ice-servers')
+  getIceServers() {
+    return this.callService.getIceServers();
   }
 
-  @Post('join')
-  join(@Request() req: { user: { sub: string } }, @Body() dto: JoinCallDto) {
-    return this.callService.joinCall(req.user.sub, dto.callId);
+  @Get('history')
+  getHistory(@Request() req: { user: AuthenticatedUser }) {
+    return this.callService.getCallHistory(req.user.uid);
   }
 
-  @Post('end')
-  end(@Request() req: { user: { sub: string } }, @Body() dto: EndCallDto) {
-    return this.callService.endCall(req.user.sub, dto.callId);
+  @Post('initiate')
+  initiate(
+    @Request() req: { user: AuthenticatedUser },
+    @Body() dto: InitiateCallDto,
+  ) {
+    return this.callService.initiateCall(req.user.uid, dto);
+  }
+
+  @Post(':callId/accept')
+  accept(
+    @Param('callId') callId: string,
+    @Request() req: { user: AuthenticatedUser },
+  ) {
+    return this.callService.acceptCall(callId, req.user.uid);
   }
 
   @Post(':callId/reject')
   reject(
-    @Request() req: { user: { sub: string } },
-    @Param('callId', new ParseUUIDPipe()) callId: string,
+    @Param('callId') callId: string,
+    @Request() req: { user: AuthenticatedUser },
   ) {
-    return this.callService.rejectCall(req.user.sub, callId);
+    return this.callService.rejectCall(callId, req.user.uid);
   }
 
-  @Get('history')
-  history(
-    @Request() req: { user: { sub: string } },
-    @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
+  @Post(':callId/end')
+  end(
+    @Param('callId') callId: string,
+    @Request() req: { user: AuthenticatedUser },
   ) {
-    return this.callService.getCallHistory(req.user.sub, limit ?? 50);
-  }
-
-  @Get('ice-servers')
-  iceServers() {
-    return { iceServers: this.callService.getIceServers() };
+    return this.callService.endCall(callId, req.user.uid);
   }
 }

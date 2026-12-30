@@ -1,653 +1,192 @@
 import {
+  BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
-  ForbiddenException,
-  BadRequestException,
 } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service';
-import { CreatePostDto } from './dto/create-post.dto';
-import { UpdatePostDto } from './dto/update-post.dto';
-import { QueryPostsDto } from './dto/query-posts.dto';
-import { CreateCommentDto } from './dto/create-comment.dto';
-import { QueryCommentsDto } from './dto/query-comments.dto';
-import { InputJsonValue } from '../message/interfaces/prisma-json.interface';
-
-/**
- * Helper function to convert any object to Prisma-compatible JSON
- */
-function toPrismaJson<T>(data: T): InputJsonValue {
-  return JSON.parse(JSON.stringify(data)) as InputJsonValue;
-}
+import { FieldValue } from 'firebase-admin/firestore';
+import { FirebaseService } from '../firebase/firebase.service';
+import {
+  COLLECTIONS,
+  PrivacyLevel,
+  toIsoString,
+} from '../firebase/firestore-types';
 
 @Injectable()
 export class PostService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly firebase: FirebaseService) {}
 
-  /**
-   * Tạo bài đăng mới
-   */
-  async createPost(userId: string, createPostDto: CreatePostDto) {
-    // Validate user exists
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-    });
+  async listFeed(userId: string) {
+    const [publicSnap, mineSnap] = await Promise.all([
+      this.firebase.db
+        .collection(COLLECTIONS.POSTS)
+        .where('privacyLevel', 'in', [PrivacyLevel.PUBLIC, PrivacyLevel.FRIENDS])
+        .get(),
+      this.firebase.db
+        .collection(COLLECTIONS.POSTS)
+        .where('authorId', '==', userId)
+        .get(),
+    ]);
 
-    if (!user) {
-      throw new NotFoundException('User not found');
-    }
+    const merged = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+    publicSnap.docs.forEach((d) => merged.set(d.id, d));
+    mineSnap.docs.forEach((d) => merged.set(d.id, d));
 
-    // Prepare media data
-    const mediaData = createPostDto.media
-      ? toPrismaJson(createPostDto.media)
-      : null;
-
-    // Create post
-    const post = await this.prisma.post.create({
-      data: {
-        userId,
-        content: createPostDto.content || null,
-        media: mediaData,
-        privacyLevel: createPostDto.privacyLevel || 'public',
-      },
-      include: {
-        user: {
-          include: {
-            userInfo: true,
-          },
-        },
-        reactions: {
-          include: {
-            user: {
-              include: {
-                userInfo: true,
-              },
-            },
-          },
-        },
-        comments: {
-          include: {
-            user: {
-              include: {
-                userInfo: true,
-              },
-            },
-          },
-          take: 5, // Get latest 5 comments
-        },
-        _count: {
-          select: {
-            reactions: true,
-            comments: true,
-            hiddenBy: true,
-          },
-        },
-      },
-    });
-
-    return post;
+    return Array.from(merged.values())
+      .map((doc) => {
+        const d = doc.data();
+        return {
+          id: doc.id,
+          authorId: d.authorId,
+          authorName: d.authorName,
+          authorAvatarUrl: d.authorAvatarUrl ?? null,
+          content: d.content,
+          privacyLevel: d.privacyLevel,
+          likeCount: Number(d.likeCount ?? 0),
+          likedByUids: d.likedByUids ?? [],
+          commentCount: Number(d.commentCount ?? 0),
+          createdAt: toIsoString(d.createdAt),
+          updatedAt: toIsoString(d.updatedAt),
+        };
+      })
+      .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
   }
 
-  /**
-   * Lấy danh sách bài đăng của bản thân và bạn bè
-   */
-  async getPostsFromMeAndFriends(
-    queryDto: QueryPostsDto,
-    currentUserId: string,
+  async createPost(
+    authorId: string,
+    authorName: string,
+    authorAvatarUrl: string | undefined,
+    payload: { content: string; privacyLevel?: PrivacyLevel },
   ) {
-    const { page = 1, limit = 20, sortBy, sortOrder } = queryDto;
-    const skip = (page - 1) * limit;
+    const content = payload.content?.trim().slice(0, 2000);
+    if (!content) throw new BadRequestException('Content is required');
+    const privacyLevel = Object.values(PrivacyLevel).includes(
+      payload.privacyLevel as PrivacyLevel,
+    )
+      ? (payload.privacyLevel as PrivacyLevel)
+      : PrivacyLevel.PUBLIC;
 
-    // Get list of friends (ACCEPTED status)
-    const friendships = await this.prisma.friend.findMany({
-      where: {
-        OR: [
-          {
-            senderId: currentUserId,
-            status: 'ACCEPTED',
-          },
-          {
-            receiverId: currentUserId,
-            status: 'ACCEPTED',
-          },
-        ],
-      },
-      select: {
-        senderId: true,
-        receiverId: true,
-      },
+    const ref = this.firebase.db.collection(COLLECTIONS.POSTS).doc();
+    await ref.set({
+      authorId,
+      authorName: authorName.slice(0, 80),
+      ...(authorAvatarUrl ? { authorAvatarUrl: authorAvatarUrl.slice(0, 1000) } : {}),
+      content,
+      privacyLevel,
+      likeCount: 0,
+      likedByUids: [],
+      commentCount: 0,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
     });
-
-    // Extract friend IDs
-    const friendIds = friendships.map((friendship) =>
-      friendship.senderId === currentUserId
-        ? friendship.receiverId
-        : friendship.senderId,
-    );
-
-    // Include current user ID
-    const userIds = [currentUserId, ...friendIds];
-
-    // Build where clause - posts from current user and friends
-    const where: any = {
-      userId: {
-        in: userIds,
-      },
-    };
-
-    // Get posts
-    const [posts, total] = await Promise.all([
-      this.prisma.post.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: {
-          [sortBy || 'createdAt']: sortOrder || 'desc',
-        },
-        include: {
-          user: {
-            include: {
-              userInfo: true,
-            },
-          },
-          reactions: {
-            include: {
-              user: {
-                include: {
-                  userInfo: true,
-                },
-              },
-            },
-          },
-          comments: {
-            include: {
-              user: {
-                include: {
-                  userInfo: true,
-                },
-              },
-            },
-            take: 5,
-          },
-          _count: {
-            select: {
-              reactions: true,
-              comments: true,
-              hiddenBy: true,
-            },
-          },
-        },
-      }),
-      this.prisma.post.count({ where }),
-    ]);
-
-    // Filter posts based on privacy
-    // Logic:
-    // - Posts của chính mình: hiển thị tất cả (public, friends, private)
-    // - Posts của bạn bè: chỉ hiển thị public và friends (không hiển thị private)
-    const filteredPosts = await this.filterPostsByPrivacy(posts, currentUserId);
-
-    // Note: total count is approximate since we filter by privacy after querying
-    // For accurate count, we would need to filter all posts first, but that's expensive
-    return {
-      data: filteredPosts,
-      pagination: {
-        page,
-        limit,
-        total: total, // Total from database (may be slightly higher after privacy filtering)
-        totalPages: Math.ceil(total / limit),
-      },
-    };
+    return { id: ref.id, authorId, content, privacyLevel };
   }
 
-  /**
-   * Lấy danh sách bài đăng
-   */
-  async getPosts(queryDto: QueryPostsDto, currentUserId?: string) {
-    const { page = 1, limit = 20, userId, sortBy, sortOrder } = queryDto;
-    const skip = (page - 1) * limit;
-
-    // Build where clause
-    const where: any = {};
-
-    if (userId) {
-      where.userId = userId;
-      
-      // Nếu query posts của user khác (không phải chính mình), chỉ lấy public posts
-      if (currentUserId && userId !== currentUserId) {
-        where.privacyLevel = 'public';
+  async toggleLike(postId: string, userId: string) {
+    const ref = this.firebase.db.collection(COLLECTIONS.POSTS).doc(postId);
+    return this.firebase.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new NotFoundException('Post not found');
+      const data = snap.data() ?? {};
+      if (data.privacyLevel === PrivacyLevel.PRIVATE && data.authorId !== userId) {
+        throw new ForbiddenException('Cannot like a private post');
       }
-      // Nếu query posts của chính mình, lấy tất cả (không filter privacyLevel)
-    }
-
-    // Get posts
-    const [posts, total] = await Promise.all([
-      this.prisma.post.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: {
-          [sortBy || 'createdAt']: sortOrder || 'desc',
-        },
-        include: {
-          user: {
-            include: {
-              userInfo: true,
-            },
-          },
-          reactions: {
-            include: {
-              user: {
-                include: {
-                  userInfo: true,
-                },
-              },
-            },
-          },
-          comments: {
-            include: {
-              user: {
-                include: {
-                  userInfo: true,
-                },
-              },
-            },
-            take: 5,
-          },
-          _count: {
-            select: {
-              reactions: true,
-              comments: true,
-              hiddenBy: true,
-            },
-          },
-        },
-      }),
-      this.prisma.post.count({ where }),
-    ]);
-
-    // Filter posts based on privacy and relationship
-    // Nếu là posts của chính mình (userId === currentUserId), không cần filter
-    let filteredPosts = posts;
-    if (currentUserId && userId !== currentUserId) {
-      // Chỉ filter khi xem posts của người khác
-      // Nhưng vì đã filter ở where clause (chỉ lấy public), nên không cần filter lại
-      filteredPosts = posts; // Tất cả đã là public rồi
-    } else if (currentUserId && !userId) {
-      // Nếu không có userId (query tất cả posts), cần filter
-      filteredPosts = await this.filterPostsByPrivacy(posts, currentUserId);
-    }
-    // Nếu userId === currentUserId, không filter (lấy tất cả posts của chính mình)
-
-    return {
-      data: filteredPosts,
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit),
-      },
-    };
+      const liked: string[] = Array.isArray(data.likedByUids)
+        ? [...data.likedByUids]
+        : [];
+      const idx = liked.indexOf(userId);
+      if (idx >= 0) liked.splice(idx, 1);
+      else liked.push(userId);
+      tx.update(ref, {
+        likedByUids: liked,
+        likeCount: liked.length,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      return { liked: idx < 0, likeCount: liked.length };
+    });
   }
 
-  /**
-   * Lấy bài đăng theo ID
-   */
-  async getPostById(postId: string, currentUserId?: string) {
-    const post = await this.prisma.post.findUnique({
-      where: { id: postId },
-      include: {
-        user: {
-          include: {
-            userInfo: true,
-          },
-        },
-        reactions: {
-          include: {
-            user: {
-              include: {
-                userInfo: true,
-              },
-            },
-          },
-        },
-        comments: {
-          include: {
-            user: {
-              include: {
-                userInfo: true,
-              },
-            },
-          },
-        },
-        _count: {
-          select: {
-            reactions: true,
-            comments: true,
-            hiddenBy: true,
-          },
-        },
-      },
-    });
-
-    if (!post) {
-      throw new NotFoundException('Post not found');
+  async listComments(postId: string, userId: string) {
+    const postSnap = await this.firebase.db
+      .collection(COLLECTIONS.POSTS)
+      .doc(postId)
+      .get();
+    if (!postSnap.exists) throw new NotFoundException('Post not found');
+    const postData = postSnap.data() ?? {};
+    if (
+      postData.privacyLevel === PrivacyLevel.PRIVATE &&
+      postData.authorId !== userId
+    ) {
+      throw new ForbiddenException('Private post');
     }
 
-    // Check privacy
-    if (currentUserId) {
-      const canView = await this.canViewPost(post, currentUserId);
-      if (!canView) {
-        throw new ForbiddenException('You do not have permission to view this post');
-      }
-    }
-
-    return post;
-  }
-
-  /**
-   * Cập nhật bài đăng
-   */
-  async updatePost(postId: string, userId: string, updatePostDto: UpdatePostDto) {
-    // Check if post exists and user owns it
-    const post = await this.prisma.post.findUnique({
-      where: { id: postId },
-    });
-
-    if (!post) {
-      throw new NotFoundException('Post not found');
-    }
-
-    if (post.userId !== userId) {
-      throw new ForbiddenException('You can only update your own posts');
-    }
-
-    // Prepare update data
-    const updateData: any = {};
-
-    if (updatePostDto.content !== undefined) {
-      updateData.content = updatePostDto.content || null;
-    }
-
-    if (updatePostDto.media !== undefined) {
-      // If media is provided (even empty array), update it
-      // Empty array means remove all media
-      updateData.media = Array.isArray(updatePostDto.media)
-        ? (updatePostDto.media.length > 0 ? toPrismaJson(updatePostDto.media) : null)
-        : null;
-    }
-
-    if (updatePostDto.privacyLevel !== undefined) {
-      updateData.privacyLevel = updatePostDto.privacyLevel;
-    }
-
-    // Update post
-    const updatedPost = await this.prisma.post.update({
-      where: { id: postId },
-      data: updateData,
-      include: {
-        user: {
-          include: {
-            userInfo: true,
-          },
-        },
-        reactions: {
-          include: {
-            user: {
-              include: {
-                userInfo: true,
-              },
-            },
-          },
-        },
-        comments: {
-          include: {
-            user: {
-              include: {
-                userInfo: true,
-              },
-            },
-          },
-          take: 5,
-        },
-        _count: {
-          select: {
-            reactions: true,
-            comments: true,
-            hiddenBy: true,
-          },
-        },
-      },
-    });
-
-    return updatedPost;
-  }
-
-  /**
-   * Xóa bài đăng
-   */
-  async deletePost(postId: string, userId: string) {
-    // Check if post exists and user owns it
-    const post = await this.prisma.post.findUnique({
-      where: { id: postId },
-    });
-
-    if (!post) {
-      throw new NotFoundException('Post not found');
-    }
-
-    if (post.userId !== userId) {
-      throw new ForbiddenException('You can only delete your own posts');
-    }
-
-    // Delete related records first (PostReactions and Comments)
-    // This ensures deletion works even if cascade is not set in database
-    await this.prisma.$transaction(async (tx) => {
-      // Delete all reactions for this post
-      await tx.postReaction.deleteMany({
-        where: { postId },
-      });
-
-      // Delete all comments for this post
-      await tx.comment.deleteMany({
-        where: { postId },
-      });
-
-      // Delete all hidden posts for this post
-      await tx.hiddenPost.deleteMany({
-        where: { postId },
-      });
-
-      // Finally, delete the post itself
-      await tx.post.delete({
-        where: { id: postId },
-      });
-    });
-
-    return { message: 'Post deleted successfully' };
-  }
-
-  /**
-   * Kiểm tra quyền xem bài đăng dựa trên privacy level
-   */
-  private async canViewPost(post: any, currentUserId: string): Promise<boolean> {
-    // If it's the owner, always can view
-    if (post.userId === currentUserId) {
-      return true;
-    }
-
-    // Check privacy level
-    if (post.privacyLevel === 'public') {
-      return true;
-    }
-
-    if (post.privacyLevel === 'private') {
-      return false;
-    }
-
-    if (post.privacyLevel === 'friends') {
-      // Check if users are friends
-      const friendship = await this.prisma.friend.findFirst({
-        where: {
-          OR: [
-            {
-              senderId: post.userId,
-              receiverId: currentUserId,
-            },
-            {
-              senderId: currentUserId,
-              receiverId: post.userId,
-            },
-          ],
-          status: 'ACCEPTED',
-        },
-      });
-
-      return !!friendship;
-    }
-
-    return false;
-  }
-
-  /**
-   * Lọc bài đăng theo privacy và relationship
-   */
-  private async filterPostsByPrivacy(
-    posts: any[],
-    currentUserId: string,
-  ): Promise<any[]> {
-    const filteredPosts: any[] = [];
-
-    for (const post of posts) {
-      const canView = await this.canViewPost(post, currentUserId);
-      if (canView) {
-        filteredPosts.push(post);
-      }
-    }
-
-    return filteredPosts;
-  }
-
-  /**
-   * Toggle like reaction on a post
-   */
-  async toggleLikePost(postId: string, userId: string) {
-    // Check if post exists
-    const post = await this.prisma.post.findUnique({
-      where: { id: postId },
-    });
-
-    if (!post) {
-      throw new NotFoundException('Post not found');
-    }
-
-    // Check if user already liked this post
-    const existingReaction = await this.prisma.postReaction.findFirst({
-      where: {
-        postId,
-        userId,
-        reactionType: 'LIKE',
-      },
-    });
-
-    if (existingReaction) {
-      // Unlike: Delete the reaction
-      await this.prisma.postReaction.delete({
-        where: { id: existingReaction.id },
-      });
-      return { liked: false, message: 'Post unliked' };
-    } else {
-      // Like: Create new reaction
-      await this.prisma.postReaction.create({
-        data: {
+    const snap = await postSnap.ref.collection(COLLECTIONS.COMMENTS).get();
+    return snap.docs
+      .map((doc) => {
+        const d = doc.data();
+        return {
+          id: doc.id,
           postId,
-          userId,
-          reactionType: 'LIKE',
-        },
-      });
-      return { liked: true, message: 'Post liked' };
-    }
+          authorId: d.authorId,
+          authorName: d.authorName,
+          authorAvatarUrl: d.authorAvatarUrl ?? null,
+          content: d.content,
+          createdAt: toIsoString(d.createdAt),
+        };
+      })
+      .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
   }
 
-  /**
-   * Get comments for a post
-   */
-  async getPostComments(postId: string, queryDto: QueryCommentsDto) {
-    const { page = 1, limit = 20 } = queryDto;
-    const skip = (page - 1) * limit;
-
-    // Check if post exists
-    const post = await this.prisma.post.findUnique({
-      where: { id: postId },
-    });
-
-    if (!post) {
-      throw new NotFoundException('Post not found');
-    }
-
-    // Get comments
-    const [comments, total] = await Promise.all([
-      this.prisma.comment.findMany({
-        where: { postId },
-        skip,
-        take: limit,
-        orderBy: { id: 'desc' }, // Sort by id (newest first based on UUID generation)
-        include: {
-          user: {
-            include: {
-              userInfo: true,
-            },
-          },
-        },
-      }),
-      this.prisma.comment.count({ where: { postId } }),
-    ]);
-
-    return {
-      data: comments,
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit),
-      },
-    };
-  }
-
-  /**
-   * Create a comment on a post
-   */
-  async createComment(
+  async addComment(
     postId: string,
-    userId: string,
-    createCommentDto: CreateCommentDto,
+    authorId: string,
+    authorName: string,
+    authorAvatarUrl: string | undefined,
+    content: string,
   ) {
-    // Check if post exists
-    const post = await this.prisma.post.findUnique({
-      where: { id: postId },
-    });
+    const clean = content?.trim().slice(0, 1000);
+    if (!clean) throw new BadRequestException('Comment cannot be empty');
 
-    if (!post) {
-      throw new NotFoundException('Post not found');
+    const postRef = this.firebase.db.collection(COLLECTIONS.POSTS).doc(postId);
+    const postSnap = await postRef.get();
+    if (!postSnap.exists) throw new NotFoundException('Post not found');
+    const postData = postSnap.data() ?? {};
+    if (
+      postData.privacyLevel === PrivacyLevel.PRIVATE &&
+      postData.authorId !== authorId
+    ) {
+      throw new ForbiddenException('Private post');
     }
 
-    // Create comment
-    const comment = await this.prisma.comment.create({
-      data: {
-        postId,
-        userId,
-        content: createCommentDto.content,
-        repliedTo: createCommentDto.repliedTo || null,
-      },
-      include: {
-        user: {
-          include: {
-            userInfo: true,
-          },
-        },
-      },
+    const commentRef = postRef.collection(COLLECTIONS.COMMENTS).doc();
+    const batch = this.firebase.db.batch();
+    batch.set(commentRef, {
+      postId,
+      postPrivacyLevel: postData.privacyLevel,
+      postAuthorId: postData.authorId,
+      authorId,
+      authorName: authorName.slice(0, 80),
+      ...(authorAvatarUrl ? { authorAvatarUrl: authorAvatarUrl.slice(0, 1000) } : {}),
+      content: clean,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
     });
+    batch.update(postRef, {
+      commentCount: FieldValue.increment(1),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    await batch.commit();
+    return { id: commentRef.id, postId, content: clean };
+  }
 
-    return comment;
+  async deletePost(postId: string, userId: string, isAdmin = false) {
+    const ref = this.firebase.db.collection(COLLECTIONS.POSTS).doc(postId);
+    const snap = await ref.get();
+    if (!snap.exists) throw new NotFoundException('Post not found');
+    if (!isAdmin && snap.data()?.authorId !== userId) {
+      throw new ForbiddenException('Only post author can delete this post');
+    }
+    await ref.delete();
+    return { ok: true, id: postId };
   }
 }
-

@@ -1,5 +1,5 @@
 import { MediaType } from '../dtos/base-message.dto';
-import { JsonValue } from './prisma-json.interface';
+type JsonValue = string | number | boolean | null | { [key: string]: JsonValue } | JsonValue[];
 
 /**
  * Interface for media item metadata

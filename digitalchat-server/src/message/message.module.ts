@@ -1,13 +1,11 @@
 import { Module } from '@nestjs/common';
-import { MessageService } from './message.service';
 import { MessageController } from './message.controller';
+import { MessageService } from './message.service';
 import { MessageGateway } from './message.gateway';
-import { PrismaModule } from '../prisma/prisma.module';
 import { StorageModule } from '../storage/storage.module';
-import { EventModule } from '../event/event.module';
 
 @Module({
-  imports: [PrismaModule, StorageModule, EventModule],
+  imports: [StorageModule],
   controllers: [MessageController],
   providers: [MessageService, MessageGateway],
   exports: [MessageService],

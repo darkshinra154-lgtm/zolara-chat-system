@@ -1,44 +1,27 @@
-// src/tasks/qr-code.cleanup.ts
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
-import { PrismaService } from '../prisma/prisma.service';
-import { QrCodeGateway } from './qr-code.gateway';
+import { Cron, CronExpression } from '@nestjs/schedule';
+import { Timestamp } from 'firebase-admin/firestore';
+import { FirebaseService } from '../firebase/firebase.service';
+import { COLLECTIONS } from '../firebase/firestore-types';
 
 @Injectable()
-export class QrCodeCleanupTask {
-  private readonly logger = new Logger(QrCodeCleanupTask.name);
+export class QrCodeCleanupService {
+  private readonly logger = new Logger(QrCodeCleanupService.name);
 
-  constructor(
-    private prisma: PrismaService,
-    private qrCodeGateway: QrCodeGateway,
-  ) {}
+  constructor(private readonly firebase: FirebaseService) {}
 
-  @Cron('*/30 * * * *') // Chạy mỗi 30 phút
-  async handleCron() {
-    const now = new Date();
-
-    // Lấy danh sách các mã QR đã hết hạn trước khi xóa
-    const expiredQrCodes = await this.prisma.qrCode.findMany({
-      where: { expiresAt: { lt: now } },
-      select: { qrToken: true },
-    });
-
-    // Lấy danh sách các token để đóng kết nối
-    const expiredTokens = expiredQrCodes.map((qr) => qr.qrToken);
-
-    // Đóng các kết nối WebSocket cho các mã QR đã hết hạn
-    if (expiredTokens.length > 0) {
-      this.logger.debug(
-        `Closing WebSocket connections for ${expiredTokens.length} expired QR codes`,
-      );
-      this.qrCodeGateway.closeMultipleQrConnections(expiredTokens);
-    }
-
-    // Xóa các mã QR đã hết hạn
-    const result = await this.prisma.qrCode.deleteMany({
-      where: { expiresAt: { lt: now } },
-    });
-
-    this.logger.debug(`Deleted ${result.count} expired QR Codes.`);
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async cleanupExpiredQrCodes() {
+    const now = Timestamp.now();
+    const expiredSnap = await this.firebase.db
+      .collection(COLLECTIONS.QR_CODES)
+      .where('expiresAt', '<', now)
+      .limit(200)
+      .get();
+    if (expiredSnap.empty) return;
+    const batch = this.firebase.db.batch();
+    expiredSnap.docs.forEach((doc) => batch.delete(doc.ref));
+    await batch.commit();
+    this.logger.debug(`Deleted ${expiredSnap.size} expired QR tokens`);
   }
 }

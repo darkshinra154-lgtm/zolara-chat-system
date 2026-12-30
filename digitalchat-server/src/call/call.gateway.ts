@@ -1,6 +1,5 @@
 import { Logger, UseGuards } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { JwtService } from '@nestjs/jwt';
 import {
   ConnectedSocket,
   MessageBody,
@@ -12,6 +11,7 @@ import {
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { WsJwtGuard } from '../auth/guards/ws-jwt.guard';
+import { FirebaseService } from '../firebase/firebase.service';
 
 interface SignalPayload {
   roomId: string;
@@ -23,31 +23,29 @@ interface SignalPayload {
 @UseGuards(WsJwtGuard)
 @WebSocketGateway({
   namespace: '/call',
-  cors: {
-    origin: true,
-    credentials: true,
-  },
+  cors: { origin: true, credentials: true },
 })
 export class CallGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private readonly logger = new Logger(CallGateway.name);
 
   @WebSocketServer()
-  server: Server;
+  server!: Server;
 
-  constructor(private readonly jwtService: JwtService) {}
+  constructor(private readonly firebase: FirebaseService) {}
 
-  handleConnection(client: Socket) {
+  async handleConnection(client: Socket) {
     try {
-      const token = client.handshake.auth?.token;
+      const token =
+        typeof client.handshake.auth?.token === 'string'
+          ? client.handshake.auth.token
+          : '';
       if (!token) {
         client.disconnect(true);
         return;
       }
-      const payload = this.jwtService.verify<{ sub: string }>(token, {
-        secret: process.env.JWT_SECRET,
-      });
-      client['user'] = payload;
-      client.join(`user:${payload.sub}`);
+      const decoded = await this.firebase.verifyIdToken(token);
+      client['user'] = { uid: decoded.uid, sub: decoded.uid };
+      client.join(`user:${decoded.uid}`);
       this.logger.debug(`Call socket connected: ${client.id}`);
     } catch {
       client.disconnect(true);
@@ -65,7 +63,7 @@ export class CallGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ) {
     if (!payload?.roomId) return { ok: false };
     client.join(payload.roomId);
-    const userId = client['user']?.sub;
+    const userId = client['user']?.uid;
     client.to(payload.roomId).emit('call:peer-joined', {
       roomId: payload.roomId,
       userId,
@@ -80,7 +78,7 @@ export class CallGateway implements OnGatewayConnection, OnGatewayDisconnect {
   ) {
     if (!payload?.roomId) return { ok: false };
     client.leave(payload.roomId);
-    const userId = client['user']?.sub;
+    const userId = client['user']?.uid;
     client.to(payload.roomId).emit('call:peer-left', {
       roomId: payload.roomId,
       userId,
@@ -94,7 +92,7 @@ export class CallGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody() payload: SignalPayload,
   ) {
     if (!payload?.roomId || !payload?.sdp) return;
-    const senderId = client['user']?.sub;
+    const senderId = client['user']?.uid;
     client.to(payload.roomId).emit('call:offer', {
       roomId: payload.roomId,
       senderId,
@@ -108,7 +106,7 @@ export class CallGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody() payload: SignalPayload,
   ) {
     if (!payload?.roomId || !payload?.sdp) return;
-    const senderId = client['user']?.sub;
+    const senderId = client['user']?.uid;
     client.to(payload.roomId).emit('call:answer', {
       roomId: payload.roomId,
       senderId,
@@ -122,7 +120,7 @@ export class CallGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @MessageBody() payload: SignalPayload,
   ) {
     if (!payload?.roomId || !payload?.candidate) return;
-    const senderId = client['user']?.sub;
+    const senderId = client['user']?.uid;
     client.to(payload.roomId).emit('call:ice-candidate', {
       roomId: payload.roomId,
       senderId,
@@ -131,53 +129,30 @@ export class CallGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   @OnEvent('call.incoming')
-  onCallIncoming(event: {
-    callId: string;
-    initiatorId: string;
-    receiverId: string;
-    groupId?: string;
-    type: string;
-    roomId: string;
-  }) {
-    this.server.to(`user:${event.receiverId}`).emit('call.incoming', event);
+  onCallIncoming(event: Record<string, unknown>) {
+    this.server
+      .to(`user:${String(event.receiverId ?? '')}`)
+      .emit('call.incoming', event);
   }
 
   @OnEvent('call.rejected')
-  onCallRejected(event: {
-    callId: string;
-    initiatorId: string;
-    receiverId: string;
-    roomId: string;
-  }) {
-    this.server.to(event.roomId).emit('call.rejected', event);
-    this.server.to(`user:${event.initiatorId}`).emit('call.rejected', event);
+  onCallRejected(event: Record<string, unknown>) {
+    const roomId = String(event.roomId ?? '');
+    this.server.to(roomId).emit('call.rejected', event);
+    this.server
+      .to(`user:${String(event.initiatorId ?? '')}`)
+      .emit('call.rejected', event);
   }
 
   @OnEvent('call.ended')
-  onCallEnded(event: {
-    callId: string;
-    initiatorId: string;
-    roomId: string;
-    endedBy: string;
-  }) {
-    this.server.to(event.roomId).emit('call.ended', event);
+  onCallEnded(event: Record<string, unknown>) {
+    this.server.to(String(event.roomId ?? '')).emit('call.ended', event);
   }
 
   @OnEvent('call.participant.joined')
-  onParticipantJoined(event: {
-    callId: string;
-    userId: string;
-    roomId: string;
-  }) {
-    this.server.to(event.roomId).emit('call.participant.joined', event);
-  }
-
-  @OnEvent('call.participant.left')
-  onParticipantLeft(event: {
-    callId: string;
-    userId: string;
-    roomId: string;
-  }) {
-    this.server.to(event.roomId).emit('call.participant.left', event);
+  onParticipantJoined(event: Record<string, unknown>) {
+    this.server
+      .to(String(event.roomId ?? ''))
+      .emit('call.participant.joined', event);
   }
 }

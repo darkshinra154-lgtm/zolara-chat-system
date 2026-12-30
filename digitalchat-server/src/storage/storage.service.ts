@@ -1,18 +1,48 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
-import { createClient } from '@supabase/supabase-js';
-import { ConfigService } from '@nestjs/config';
+import { BadRequestException, Injectable } from '@nestjs/common';
+import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
+import { FirebaseService } from '../firebase/firebase.service';
 import { FileMetadata } from './interfaces/file-metadata.interface';
+
+const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
+const ALLOWED_MIME_PREFIXES = ['image/', 'video/', 'audio/'];
+const ALLOWED_DOC_MIMES = new Set([
+  'application/pdf',
+  'text/plain',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+]);
 
 @Injectable()
 export class StorageService {
-  private supabase;
+  constructor(private readonly firebase: FirebaseService) {}
 
-  constructor(private configService: ConfigService) {
-    this.supabase = createClient(
-      this.configService.get<string>('SUPABASE_URL'),
-      this.configService.get<string>('SUPABASE_SERVICE_KEY'),
-    );
+  private assertSafePath(rawPath: string): string {
+    const normalized = path.posix
+      .normalize(rawPath.replace(/\\/g, '/'))
+      .replace(/^\/+/, '');
+    if (
+      !normalized ||
+      normalized.includes('..') ||
+      normalized.startsWith('/') ||
+      /[\0<>:"|?*]/.test(normalized)
+    ) {
+      throw new BadRequestException('Invalid storage path');
+    }
+    return normalized;
+  }
+
+  private assertAllowedMime(mimeType: string) {
+    const isAllowed =
+      ALLOWED_MIME_PREFIXES.some((prefix) => mimeType.startsWith(prefix)) ||
+      ALLOWED_DOC_MIMES.has(mimeType);
+    if (!isAllowed) {
+      throw new BadRequestException(`Unsupported file type: ${mimeType}`);
+    }
   }
 
   private formatFileSize(bytes: number): string {
@@ -20,229 +50,112 @@ export class StorageService {
     const k = 1024;
     const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    return `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`;
   }
 
-  private getFileType(mimeType: string): {
-    isImage: boolean;
-    isVideo: boolean;
-    isAudio: boolean;
-    isDocument: boolean;
-  } {
+  private getFileType(mimeType: string) {
     const type = mimeType.split('/')[0];
     return {
       isImage: type === 'image',
       isVideo: type === 'video',
       isAudio: type === 'audio',
-      isDocument:
-        mimeType.includes('pdf') ||
-        mimeType.includes('document') ||
-        mimeType.includes('sheet') ||
-        mimeType.includes('presentation'),
+      isDocument: ALLOWED_DOC_MIMES.has(mimeType),
     };
   }
 
-  private async getImageMetadata(
-    file: Express.Multer.File,
-  ): Promise<{ width?: number; height?: number }> {
-    if (!file.mimetype.startsWith('image/')) {
-      return {};
-    }
-
-    try {
-      // Here you could use sharp or another image processing library
-      // For now, we'll return empty dimensions
-      return {};
-    } catch (error) {
-      return {};
-    }
-  }
-
-  private async buildFileMetadata(
-    file: Express.Multer.File,
-    uploadResult: any,
-    bucketName: string,
-    path: string,
-  ): Promise<FileMetadata> {
-    const fileExt = file.originalname.split('.').pop();
-    const fileTypes = this.getFileType(file.mimetype);
-    const imageMetadata = await this.getImageMetadata(file);
-
-    return {
-      id: uploadResult.path,
-      originalName: file.originalname,
-      fileName: path.split('/').pop(),
-      mimeType: file.mimetype,
-      size: file.size,
-      sizeFormatted: this.formatFileSize(file.size),
-      path: uploadResult.path,
-      url: this.supabase.storage.from(bucketName).getPublicUrl(path).data
-        .publicUrl,
-      bucketName: bucketName,
-      uploadedAt: new Date(),
-      lastModified: new Date(),
-      contentType: file.mimetype,
-      extension: fileExt,
-      metadata: {
-        ...fileTypes,
-        ...imageMetadata,
-        encoding: file.encoding,
-      },
-    };
-  }
-
-  /**
-   * Upload multiple files to Supabase Storage
-   * @param files Array of files to upload
-   * @param bucketName Name of the bucket to upload to
-   * @param path Optional path within the bucket
-   * @returns Array of uploaded file URLs and file data
-   */
   async uploadFiles(
     files: Express.Multer.File[],
-    bucketName: string,
-    path: string = '',
+    ownerUid: string,
+    subPath = '',
   ): Promise<FileMetadata[]> {
-    const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB in bytes
+    if (!files?.length) {
+      throw new BadRequestException('No files provided');
+    }
+
+    const bucket = this.firebase.getBucket();
+    const safePrefix = subPath
+      ? this.assertSafePath(`users/${ownerUid}/${subPath}`)
+      : this.assertSafePath(`users/${ownerUid}`);
+
     const results: FileMetadata[] = [];
 
     for (const file of files) {
-      // Check file size
-      if (file.size > MAX_FILE_SIZE) {
+      if (file.size > MAX_FILE_SIZE_BYTES) {
         throw new BadRequestException(
           `File ${file.originalname} exceeds maximum size of 10MB`,
         );
       }
+      this.assertAllowedMime(file.mimetype);
 
-      // Generate unique filename
-      const fileExt = file.originalname.split('.').pop();
-      const fileName = `${uuidv4()}.${fileExt}`;
-      const fullPath = path ? `${path}/${fileName}` : fileName;
+      const ext = (file.originalname.split('.').pop() || 'bin')
+        .replace(/[^a-zA-Z0-9]/g, '')
+        .slice(0, 12);
+      const fileName = `${uuidv4()}.${ext || 'bin'}`;
+      const objectPath = `${safePrefix}/${fileName}`;
 
-      try {
-        // Upload file to Supabase Storage
-        const { data, error } = await this.supabase.storage
-          .from(bucketName)
-          .upload(fullPath, file.buffer, {
-            contentType: file.mimetype,
-            upsert: false,
-          });
+      const gcsFile = bucket.file(objectPath);
+      await gcsFile.save(file.buffer, {
+        contentType: file.mimetype,
+        resumable: false,
+        metadata: {
+          cacheControl: 'public, max-age=31536000',
+          metadata: { ownerUid, originalName: file.originalname },
+        },
+      });
 
-        if (error) {
-          throw new BadRequestException(
-            `Error uploading file ${file.originalname}: ${error.message}`,
-          );
-        }
+      const [signedUrl] = await gcsFile.getSignedUrl({
+        action: 'read',
+        expires: Date.now() + 7 * 24 * 60 * 60 * 1000,
+      });
 
-        const metadata = await this.buildFileMetadata(
-          file,
-          data,
-          bucketName,
-          fullPath,
-        );
-        results.push(metadata);
-      } catch (error) {
-        throw new BadRequestException(
-          `Error uploading file ${file.originalname}: ${error.message}`,
-        );
-      }
+      results.push({
+        id: objectPath,
+        originalName: file.originalname,
+        fileName,
+        mimeType: file.mimetype,
+        size: file.size,
+        sizeFormatted: this.formatFileSize(file.size),
+        path: objectPath,
+        url: signedUrl,
+        bucketName: bucket.name,
+        uploadedAt: new Date(),
+        lastModified: new Date(),
+        contentType: file.mimetype,
+        extension: ext,
+        metadata: {
+          ...this.getFileType(file.mimetype),
+          encoding: file.encoding,
+        },
+      });
     }
 
     return results;
   }
 
-  /**
-   * Update a file in Supabase Storage
-   * @param file New file to upload
-   * @param oldPath Path of the file to update
-   * @param bucketName Name of the bucket
-   * @returns Updated file URL and data
-   */
-  async updateFile(
-    file: Express.Multer.File,
-    oldPath: string,
-    bucketName: string,
-  ): Promise<FileMetadata> {
-    const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB in bytes
-
-    // Check file size
-    if (file.size > MAX_FILE_SIZE) {
-      throw new BadRequestException(
-        `File ${file.originalname} exceeds maximum size of 10MB`,
-      );
+  async deleteFile(objectPath: string, ownerUid: string, isAdmin = false) {
+    const safePath = this.assertSafePath(objectPath);
+    if (!isAdmin && !safePath.startsWith(`users/${ownerUid}/`)) {
+      throw new BadRequestException('Cannot delete another user file');
     }
 
-    try {
-      // Delete old file
-      await this.deleteFile(oldPath, bucketName);
-
-      // Upload new file with the same path
-      const { data, error } = await this.supabase.storage
-        .from(bucketName)
-        .upload(oldPath, file.buffer, {
-          contentType: file.mimetype,
-          upsert: true,
-        });
-
-      if (error) {
-        throw new BadRequestException(
-          `Error updating file ${file.originalname}: ${error.message}`,
-        );
-      }
-
-      return this.buildFileMetadata(file, data, bucketName, oldPath);
-    } catch (error) {
-      throw new BadRequestException(
-        `Error updating file ${file.originalname}: ${error.message}`,
-      );
-    }
+    const bucket = this.firebase.getBucket();
+    await bucket.file(safePath).delete({ ignoreNotFound: true });
+    return { message: `File at ${safePath} deleted successfully` };
   }
 
-  /**
-   * Delete a file from Supabase Storage
-   * @param path Path of the file to delete
-   * @param bucketName Name of the bucket
-   * @returns Success message
-   */
-  async deleteFile(path: string, bucketName: string) {
-    try {
-      const { error } = await this.supabase.storage
-        .from(bucketName)
-        .remove([path]);
-
-      if (error) {
-        throw new BadRequestException(
-          `Error deleting file at ${path}: ${error.message}`,
-        );
+  async deleteFiles(objectPaths: string[], ownerUid: string, isAdmin = false) {
+    const safePaths = (objectPaths ?? []).map((p) => {
+      const normalized = this.assertSafePath(p);
+      if (!isAdmin && !normalized.startsWith(`users/${ownerUid}/`)) {
+        throw new BadRequestException('Cannot delete another user file');
       }
+      return normalized;
+    });
 
-      return { message: `File at ${path} deleted successfully` };
-    } catch (error) {
-      throw new BadRequestException(
-        `Error deleting file at ${path}: ${error.message}`,
-      );
-    }
-  }
-
-  /**
-   * Delete multiple files from Supabase Storage
-   * @param paths Array of file paths to delete
-   * @param bucketName Name of the bucket
-   * @returns Success message
-   */
-  async deleteFiles(paths: string[], bucketName: string) {
-    try {
-      const { error } = await this.supabase.storage
-        .from(bucketName)
-        .remove(paths);
-
-      if (error) {
-        throw new BadRequestException(`Error deleting files: ${error.message}`);
-      }
-
-      return { message: `${paths.length} files deleted successfully` };
-    } catch (error) {
-      throw new BadRequestException(`Error deleting files: ${error.message}`);
-    }
+    const bucket = this.firebase.getBucket();
+    await Promise.all(
+      safePaths.map((p) => bucket.file(p).delete({ ignoreNotFound: true })),
+    );
+    return { message: `${safePaths.length} files deleted successfully` };
   }
 }

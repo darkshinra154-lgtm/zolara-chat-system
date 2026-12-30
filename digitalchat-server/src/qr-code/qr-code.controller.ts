@@ -1,57 +1,33 @@
-// src/qr-code/qr-code.controller.ts
-import {
-  Controller,
-  Post,
-  Get,
-  Param,
-  Body,
-  Logger,
-  Request,
-} from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Request, UseGuards } from '@nestjs/common';
 import { QrCodeService } from './qr-code.service';
-import { Public } from 'src/auth/public.decorator';
-import { ScanFriendQrDto } from './dto/friend-qr.dto';
+import { AuthGuard } from '../auth/guards/auth.guard';
+import { AuthenticatedUser } from '../firebase/firestore-types';
 
-@Controller('qrcode')
+@Controller('qr-code')
+@UseGuards(AuthGuard)
 export class QrCodeController {
-  private readonly logger = new Logger('QrCodeController');
+  constructor(private readonly qrCodeService: QrCodeService) {}
 
-  constructor(private qrCodeService: QrCodeService) {}
-
-  @Public()
   @Post('generate')
-  async generateQrCode() {
-    return this.qrCodeService.generateQrCode();
+  generate(@Request() req: { user: AuthenticatedUser }) {
+    return this.qrCodeService.generateQrToken(req.user.uid);
   }
 
-  @Public()
-  @Get('status/:qrToken')
-  async getQrStatus(@Param('qrToken') qrToken: string) {
-    return this.qrCodeService.getQrStatus(qrToken);
+  @Get(':token/status')
+  status(@Param('token') token: string) {
+    return this.qrCodeService.getQrStatus(token);
   }
 
-  @Post('scan')
-  async scanQrCode(@Body('qrToken') qrToken: string, @Request() req: Request) {
-    this.logger.log(`Scanning QR code with token: ${qrToken}`);
-    const userId = req['user'].sub;
-    this.logger.log(`User ID from request: ${userId}`);
-    return this.qrCodeService.scanQrCode(qrToken, userId);
-  }
-
-  @Post('confirm')
-  async confirmQrCode(
-    @Request() req: Request,
-    @Body('qrToken') qrToken: string,
+  @Post(':token/confirm')
+  confirm(
+    @Param('token') token: string,
+    @Request() req: { user: AuthenticatedUser },
   ) {
-    this.logger.log(`Confirming QR code with token: ${qrToken}`);
-    const userId = req['user'].sub;
-    this.logger.log(`User ID from request: ${userId}`);
-    return this.qrCodeService.confirmQrCode(qrToken, userId);
+    return this.qrCodeService.confirmQrScan(token, req.user.uid);
   }
 
-  @Post('cancel')
-  async cancelQrCode(@Body('qrToken') qrToken: string) {
-    this.logger.log(`Cancelling QR code with token: ${qrToken}`);
-    return this.qrCodeService.cancelQrCode(qrToken);
+  @Post('resolve')
+  resolve(@Body('payload') payload: string) {
+    return this.qrCodeService.resolveFriendPayload(payload);
   }
 }

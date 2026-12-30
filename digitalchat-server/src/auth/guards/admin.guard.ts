@@ -1,47 +1,60 @@
 import {
-  Injectable,
   CanActivate,
   ExecutionContext,
   ForbiddenException,
+  Injectable,
 } from '@nestjs/common';
-import { PrismaService } from '../../prisma/prisma.service';
+import { FirebaseService } from '../../firebase/firebase.service';
+import {
+  AuthenticatedUser,
+  COLLECTIONS,
+  UserRole,
+  toDate,
+} from '../../firebase/firestore-types';
 
 @Injectable()
 export class AdminGuard implements CanActivate {
-  constructor(private prisma: PrismaService) {}
+  constructor(private readonly firebase: FirebaseService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-    const request = context.switchToHttp().getRequest();
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
+    const request = context
+      .switchToHttp()
+      .getRequest<{ user?: AuthenticatedUser }>();
     const user = request.user;
-
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    if (!user || !user.sub) {
+    if (!user?.uid) {
       throw new ForbiddenException('Access denied');
     }
 
-    // Get user from database to check role
-    const dbUser = await this.prisma.user.findUnique({
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-      where: { id: user.sub },
-      select: { role: true, blockDate: true },
-    });
+    const [userSnap, adminSnap] = await Promise.all([
+      this.firebase.db.collection(COLLECTIONS.USERS).doc(user.uid).get(),
+      this.firebase.db.collection(COLLECTIONS.ADMINS).doc(user.uid).get(),
+    ]);
 
-    if (!dbUser) {
-      throw new ForbiddenException('User not found');
-    }
-
-    // Check if user is blocked
-    if (dbUser.blockDate && dbUser.blockDate > new Date()) {
+    const userData = userSnap.data() ?? {};
+    const blockDate = toDate(userData.blockDate);
+    if (blockDate && blockDate > new Date()) {
       throw new ForbiddenException('Account is blocked');
     }
 
-    // Check if user has admin role
-    if (dbUser.role !== 'ADMIN') {
+    const allowlist = (process.env.ADMIN_EMAILS ?? '')
+      .split(',')
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean);
+    const isAllowlisted =
+      Boolean(user.email) &&
+      user.emailVerified &&
+      allowlist.includes(user.email!.toLowerCase());
+
+    const isAdmin =
+      adminSnap.exists ||
+      userData.role === UserRole.ADMIN ||
+      isAllowlisted;
+
+    if (!isAdmin) {
       throw new ForbiddenException('Admin access required');
     }
 
+    user.role = UserRole.ADMIN;
     return true;
   }
 }

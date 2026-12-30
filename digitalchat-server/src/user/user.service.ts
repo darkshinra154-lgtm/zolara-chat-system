@@ -1,428 +1,232 @@
 import {
+  BadRequestException,
   Injectable,
   NotFoundException,
-  BadRequestException,
 } from '@nestjs/common';
-import { PrismaService } from 'src/prisma/prisma.service';
-import { FriendStatus } from '@prisma/client';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
+import { FirebaseService } from '../firebase/firebase.service';
+import {
+  COLLECTIONS,
+  Gender,
+  UserRole,
+  toDate,
+  toIsoString,
+} from '../firebase/firestore-types';
 
 @Injectable()
 export class UserService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private readonly firebase: FirebaseService) {}
 
-  private validateUUID(id: string): void {
-    // Simplified UUID validation - accepts all UUID formats
-    const uuidRegex =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (!uuidRegex.test(id)) {
-      throw new BadRequestException('Invalid user ID format');
-    }
-  }
+  async getAllUsers(search?: string, page = 1, limit = 50) {
+    const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
+    const safePage = Math.max(Number(page) || 1, 1);
 
-  async getAllUsers() {
-    return this.prisma.user.findMany();
-  }
+    const [pubSnap, privSnap] = await Promise.all([
+      this.firebase.db.collection(COLLECTIONS.PUBLIC_PROFILES).get(),
+      this.firebase.db.collection(COLLECTIONS.USERS).get(),
+    ]);
 
-  async getUserById(id: string, currentUserId?: string) {
-    this.validateUUID(id);
+    const privMap = new Map<string, FirebaseFirestore.DocumentData>();
+    privSnap.forEach((doc) => privMap.set(doc.id, doc.data()));
 
-    const user = await this.prisma.user.findUnique({
-      where: { id },
-      select: {
-        id: true,
-        email: true,
-        phoneNumber: true,
-        createdAt: true,
-        updatedAt: true,
-        userInfo: {
-          select: {
-            fullName: true,
-            dateOfBirth: true,
-            gender: true,
-            bio: true,
-            profilePictureUrl: true,
-            statusMessage: true,
-            lastSeen: true,
-            coverImgUrl: true,
-          },
-        },
-      },
-    });
+    const q = (search ?? '').trim().toLowerCase();
+    const users = pubSnap.docs
+      .map((doc) => {
+        const pub = doc.data();
+        const priv = privMap.get(doc.id) ?? {};
+        const blockDate = toDate(priv.blockDate);
+        return {
+          id: doc.id,
+          userId: doc.id,
+          fullName: pub.fullName ?? 'Digital Chat User',
+          email: priv.email ?? null,
+          phoneNumber: priv.phoneNumber ?? null,
+          bio: pub.bio ?? '',
+          statusMessage: pub.statusMessage ?? '',
+          profilePictureUrl: pub.profilePictureUrl ?? null,
+          gender: pub.gender ?? Gender.OTHER,
+          role: priv.role ?? UserRole.USER,
+          isOnline: Boolean(pub.isOnline),
+          isBlocked: Boolean(blockDate && blockDate > new Date()),
+          blockDate: toIsoString(blockDate),
+          lastSeenAt: toIsoString(pub.lastSeenAt),
+          createdAt: toIsoString(pub.createdAt),
+          updatedAt: toIsoString(pub.updatedAt),
+        };
+      })
+      .filter((u) => {
+        if (!q) return true;
+        return (
+          u.fullName.toLowerCase().includes(q) ||
+          (u.email ?? '').toLowerCase().includes(q) ||
+          (u.phoneNumber ?? '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => a.fullName.localeCompare(b.fullName));
 
-    if (!user) return null;
-
-    // If no currentUserId is provided or the user is viewing their own profile, return full data
-    if (!currentUserId || currentUserId === id) {
-      return {
-        ...user,
-        relationship:
-          currentUserId === id
-            ? {
-                status: 'SELF',
-                message: 'Đây là chính bạn',
-                friendshipId: null,
-              }
-            : null,
-      };
-    }
-
-    // Check friendship status
-    const relationship = await this.prisma.friend.findFirst({
-      where: {
-        OR: [
-          {
-            senderId: currentUserId,
-            receiverId: id,
-          },
-          {
-            senderId: id,
-            receiverId: currentUserId,
-          },
-        ],
-      },
-    });
-
-    // Prepare the response
-    const response = {
-      id: user.id,
-      // Only include sensitive information if they are friends
-      email: null,
-      phoneNumber: null,
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt,
-      userInfo: {
-        fullName: user.userInfo?.fullName,
-        bio: user.userInfo?.bio,
-        profilePictureUrl: user.userInfo?.profilePictureUrl,
-        statusMessage: user.userInfo?.statusMessage,
-        coverImgUrl: user.userInfo?.coverImgUrl,
-        // Restrict sensitive userInfo fields
-        dateOfBirth: null,
-        gender: null,
-        lastSeen: null,
-      },
-      relationship: null,
+    const start = (safePage - 1) * safeLimit;
+    return {
+      data: users.slice(start, start + safeLimit),
+      total: users.length,
+      page: safePage,
+      limit: safeLimit,
     };
-
-    // If there's a relationship and it's ACCEPTED, include the sensitive information
-    if (relationship && relationship.status === FriendStatus.ACCEPTED) {
-      response.email = user.email;
-      response.phoneNumber = user.phoneNumber;
-      if (user.userInfo) {
-        response.userInfo.dateOfBirth = user.userInfo.dateOfBirth;
-        response.userInfo.gender = user.userInfo.gender;
-        response.userInfo.lastSeen = user.userInfo.lastSeen;
-      }
-    }
-
-    // Add relationship information
-    if (relationship) {
-      // Determine relationship type based on status and roles
-      let status = '';
-      let message = '';
-
-      switch (relationship.status) {
-        case FriendStatus.PENDING:
-          if (relationship.senderId === currentUserId) {
-            status = 'PENDING_SENT';
-            message = 'Đã gửi lời mời kết bạn';
-          } else {
-            status = 'PENDING_RECEIVED';
-            message = 'Đã nhận lời mời kết bạn';
-          }
-          break;
-        case FriendStatus.ACCEPTED:
-          status = 'FRIEND';
-          message = 'Đã là bạn bè';
-          break;
-        case FriendStatus.DECLINED:
-          if (relationship.senderId === currentUserId) {
-            status = 'NONE';
-            message = 'Lời mời kết bạn đã bị từ chối';
-          } else {
-            status = 'DECLINED_RECEIVED';
-            message = 'Bạn đã từ chối lời mời kết bạn';
-          }
-          break;
-        case FriendStatus.BLOCKED:
-          if (relationship.senderId === currentUserId) {
-            status = 'BLOCKED';
-            message = 'Bạn đã chặn người dùng này';
-          } else {
-            status = 'BLOCKED_BY';
-            message = 'Bạn đã bị người dùng này chặn';
-          }
-          break;
-      }
-
-      response.relationship = {
-        status,
-        message,
-        friendshipId: relationship.id,
-      };
-    } else {
-      // No relationship exists
-      response.relationship = {
-        status: 'NONE',
-        message: 'Không có mối quan hệ',
-        friendshipId: null,
-      };
-    }
-
-    return response;
   }
 
   async getUserBasicInfo(id: string) {
-    this.validateUUID(id);
-
-    return this.prisma.userInfo.findUnique({
-      where: { id },
-      select: {
-        fullName: true,
-        dateOfBirth: true,
-        gender: true,
-        bio: true,
-        profilePictureUrl: true,
-        statusMessage: true,
-        coverImgUrl: true,
-      },
-    });
-  }
-
-  async searchUserByEmailOrPhone(
-    email?: string,
-    phoneNumber?: string,
-    currentUserId?: string,
-  ) {
-    // Kiểm tra xem có ít nhất một trong hai tham số được cung cấp
-    if (!email && !phoneNumber) {
-      throw new NotFoundException(
-        'Vui lòng cung cấp email hoặc số điện thoại để tìm kiếm',
-      );
-    }
-
-    // Tìm kiếm người dùng theo email hoặc số điện thoại
-    const user = await this.prisma.user.findFirst({
-      where: {
-        OR: [
-          { email: email || undefined },
-          { phoneNumber: phoneNumber || undefined },
-        ],
-      },
-      include: {
-        userInfo: true,
-      },
-    });
-
-    // Nếu không tìm thấy người dùng hoặc người dùng đã chặn tìm kiếm từ người lạ
-    if (!user || user.userInfo?.blockStrangers) {
-      // Tạo thông báo lỗi dựa trên loại tìm kiếm (email hoặc số điện thoại)
-      if (email) {
-        throw new NotFoundException(
-          'Email chưa đăng ký tài khoản hoặc không cho phép tìm kiếm',
-        );
-      } else {
-        throw new NotFoundException(
-          'Số điện thoại chưa đăng ký tài khoản hoặc không cho phép tìm kiếm',
-        );
-      }
-    }
-
-    // Prepare the response with user information
-    const response = {
-      id: user.id,
-      email: user.email,
-      phoneNumber: user.phoneNumber,
-      userInfo: {
-        fullName: user.userInfo?.fullName,
-        profilePictureUrl: user.userInfo?.profilePictureUrl,
-        coverImgUrl: user.userInfo?.coverImgUrl,
-        bio: user.userInfo?.bio,
-      },
-      relationship: null,
+    const snap = await this.firebase.db
+      .collection(COLLECTIONS.PUBLIC_PROFILES)
+      .doc(id)
+      .get();
+    if (!snap.exists) return null;
+    const pub = snap.data() ?? {};
+    return {
+      id: snap.id,
+      userId: pub.userId ?? snap.id,
+      fullName: pub.fullName ?? 'Digital Chat User',
+      bio: pub.bio ?? '',
+      statusMessage: pub.statusMessage ?? '',
+      profilePictureUrl: pub.profilePictureUrl ?? null,
+      coverImgUrl: pub.coverImgUrl ?? null,
+      gender: pub.gender ?? Gender.OTHER,
+      isOnline: Boolean(pub.isOnline),
+      lastSeenAt: toIsoString(pub.lastSeenAt),
     };
-
-    // If currentUserId is provided, check the relationship
-    if (currentUserId && currentUserId !== user.id) {
-      // Check if there's a relationship between the current user and the found user
-      const relationship = await this.prisma.friend.findFirst({
-        where: {
-          OR: [
-            {
-              senderId: currentUserId,
-              receiverId: user.id,
-            },
-            {
-              senderId: user.id,
-              receiverId: currentUserId,
-            },
-          ],
-        },
-      });
-
-      if (relationship) {
-        // Determine relationship type based on status and roles
-        let status = '';
-        let message = '';
-
-        switch (relationship.status) {
-          case FriendStatus.ACCEPTED:
-            status = 'FRIEND';
-            message = 'Đã là bạn bè';
-            break;
-          case FriendStatus.PENDING:
-            if (relationship.senderId === currentUserId) {
-              status = 'PENDING_SENT';
-              message = 'Đã gửi lời mời kết bạn';
-            } else {
-              status = 'PENDING_RECEIVED';
-              message = 'Đã nhận lời mời kết bạn';
-            }
-            break;
-          case FriendStatus.DECLINED:
-            if (relationship.senderId === currentUserId) {
-              status = 'NONE';
-              message = 'Lời mời kết bạn đã bị từ chối';
-            } else {
-              status = 'DECLINED_RECEIVED';
-              message = 'Bạn đã từ chối lời mời kết bạn';
-            }
-            break;
-          case FriendStatus.BLOCKED:
-            if (relationship.senderId === currentUserId) {
-              status = 'BLOCKED';
-              message = 'Bạn đã chặn người dùng này';
-            } else {
-              status = 'BLOCKED_BY';
-              message = 'Bạn đã bị người dùng này chặn';
-            }
-            break;
-        }
-
-        response.relationship = {
-          status,
-          message,
-          friendshipId: relationship.id,
-        };
-      } else {
-        // No relationship exists
-        response.relationship = {
-          status: 'NONE',
-          message: 'Không có mối quan hệ',
-          friendshipId: null,
-        };
-      }
-    } else if (currentUserId && currentUserId === user.id) {
-      // If the user is searching for themselves
-      response.relationship = {
-        status: 'SELF',
-        message: 'Đây là chính bạn',
-        friendshipId: null,
-      };
-    }
-
-    return response;
   }
 
-  async blockUser(userId: string, blockUntil?: string) {
-    this.validateUUID(userId);
+  async getUserById(id: string, requesterId: string, requesterIsAdmin = false) {
+    const [pubSnap, privSnap] = await Promise.all([
+      this.firebase.db.collection(COLLECTIONS.PUBLIC_PROFILES).doc(id).get(),
+      this.firebase.db.collection(COLLECTIONS.USERS).doc(id).get(),
+    ]);
+    if (!pubSnap.exists) return null;
+    const pub = pubSnap.data() ?? {};
+    const priv = privSnap.data() ?? {};
+    const includePrivate = id === requesterId || requesterIsAdmin;
 
-    // Check if user exists
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { id: true, role: true },
-    });
+    return {
+      id: pubSnap.id,
+      userId: pub.userId ?? pubSnap.id,
+      fullName: pub.fullName ?? 'Digital Chat User',
+      bio: pub.bio ?? '',
+      statusMessage: pub.statusMessage ?? '',
+      profilePictureUrl: pub.profilePictureUrl ?? null,
+      coverImgUrl: pub.coverImgUrl ?? null,
+      gender: pub.gender ?? Gender.OTHER,
+      isOnline: Boolean(pub.isOnline),
+      lastSeenAt: toIsoString(pub.lastSeenAt),
+      createdAt: toIsoString(pub.createdAt),
+      ...(includePrivate
+        ? {
+            email: priv.email ?? null,
+            phoneNumber: priv.phoneNumber ?? null,
+            blockStrangers: Boolean(priv.blockStrangers),
+            role: priv.role ?? UserRole.USER,
+            blockDate: toIsoString(priv.blockDate),
+          }
+        : {}),
+    };
+  }
 
-    if (!user) {
+  async searchUserByEmailOrPhone(email?: string, phoneNumber?: string) {
+    const cleanEmail = email?.trim().toLowerCase();
+    const cleanPhone = phoneNumber?.trim();
+    if (!cleanEmail && !cleanPhone) {
+      throw new BadRequestException('Provide email or phoneNumber');
+    }
+
+    let snap: FirebaseFirestore.QuerySnapshot;
+    if (cleanEmail) {
+      snap = await this.firebase.db
+        .collection(COLLECTIONS.USERS)
+        .where('email', '==', cleanEmail)
+        .limit(1)
+        .get();
+    } else {
+      snap = await this.firebase.db
+        .collection(COLLECTIONS.USERS)
+        .where('phoneNumber', '==', cleanPhone)
+        .limit(1)
+        .get();
+    }
+
+    if (snap.empty) {
       throw new NotFoundException('User not found');
     }
 
-    // Prevent blocking admin users
-    if (user.role === 'ADMIN') {
-      throw new BadRequestException('Cannot block admin users');
+    const uid = snap.docs[0].id;
+    const basic = await this.getUserBasicInfo(uid);
+    if (!basic) {
+      throw new NotFoundException('User profile not found');
     }
-
-    // Set block date - if blockUntil is provided, use it; otherwise set to far future for permanent block
-    const blockDate = blockUntil
-      ? new Date(blockUntil)
-      : new Date('2099-12-31');
-
-    // Update user with block date
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { blockDate },
-    });
-
-    // Revoke all active refresh tokens for the user
-    await this.prisma.refreshToken.updateMany({
-      where: {
-        userId,
-        isRevoked: false,
-      },
-      data: { isRevoked: true },
-    });
-
-    return {
-      message: 'User blocked successfully',
-      userId,
-      blockDate,
-    };
-  }
-
-  async unblockUser(userId: string) {
-    this.validateUUID(userId);
-
-    // Check if user exists
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { id: true, blockDate: true },
-    });
-
-    if (!user) {
-      throw new NotFoundException('User not found');
-    }
-
-    if (!user.blockDate) {
-      throw new BadRequestException('User is not blocked');
-    }
-
-    // Remove block date
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { blockDate: null },
-    });
-
-    return {
-      message: 'User unblocked successfully',
-      userId,
-    };
+    return basic;
   }
 
   async getBlockedUsers() {
-    return this.prisma.user.findMany({
-      where: {
-        blockDate: {
-          not: null,
-          gt: new Date(), // Only show users who are currently blocked
-        },
-      },
-      select: {
-        id: true,
-        email: true,
-        phoneNumber: true,
-        blockDate: true,
-        role: true,
-        createdAt: true,
-        userInfo: {
-          select: {
-            fullName: true,
-            profilePictureUrl: true,
-          },
-        },
-      },
-      orderBy: {
-        blockDate: 'desc',
-      },
+    const privSnap = await this.firebase.db.collection(COLLECTIONS.USERS).get();
+    const now = new Date();
+    const blockedDocs = privSnap.docs.filter((d) => {
+      const bd = toDate(d.data().blockDate);
+      return bd && bd > now;
     });
+
+    const results = await Promise.all(
+      blockedDocs.map(async (doc) => {
+        const priv = doc.data();
+        const basic = await this.getUserBasicInfo(doc.id);
+        return {
+          id: doc.id,
+          userId: doc.id,
+          email: priv.email ?? null,
+          fullName: basic?.fullName ?? 'Digital Chat User',
+          profilePictureUrl: basic?.profilePictureUrl ?? null,
+          blockDate: toIsoString(priv.blockDate),
+        };
+      }),
+    );
+
+    return results;
+  }
+
+  async blockUser(userId: string, blockUntil: string) {
+    const until = new Date(blockUntil);
+    if (Number.isNaN(until.getTime())) {
+      throw new BadRequestException('Invalid blockUntil date');
+    }
+    await this.firebase.db
+      .collection(COLLECTIONS.USERS)
+      .doc(userId)
+      .set(
+        {
+          blockDate: Timestamp.fromDate(until),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+    await this.firebase.auth.revokeRefreshTokens(userId).catch(() => undefined);
+    return { ok: true, userId, blockDate: until.toISOString() };
+  }
+
+  async unblockUser(userId: string) {
+    await this.firebase.db
+      .collection(COLLECTIONS.USERS)
+      .doc(userId)
+      .set(
+        {
+          blockDate: FieldValue.delete(),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+    return { ok: true, userId };
+  }
+
+  async deleteUser(userId: string) {
+    await Promise.all([
+      this.firebase.db.collection(COLLECTIONS.PUBLIC_PROFILES).doc(userId).delete(),
+      this.firebase.db.collection(COLLECTIONS.USERS).doc(userId).delete(),
+      this.firebase.auth.deleteUser(userId).catch(() => undefined),
+    ]);
+    return { ok: true, userId };
   }
 }
